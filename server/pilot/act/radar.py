@@ -1,6 +1,7 @@
 """Auto Mode: the panel's live map (status 'radar', written once a second). Everything the map draws, in short lists so the status file stays
 small: the hero (position, velocity, the point it flies to), the aliens (their type's attack range, flags: aggressive, attacking the hero, attackable, hunted, priority,
-left alone), other pilots (player bots and the players of a shared map, friend or foe), boxes, ore, portals, the station, safe zones, quest
+left alone), other pilots (player bots and the players of a shared map, friend or foe), boxes (booty boxes too: kind 'booty' with the box's type
+and its key; the ship does not collect them), ore, portals, the station, safe zones, quest
 givers and obstacles. Velocities are units per second: the panel moves the marks between two status files.
 
 Read only (under the world lock, like every act/ method)."""
@@ -47,9 +48,12 @@ class Radar:
         ships = self.radar_ships(now)
         boxes = []
         for b in w.boxes.values():
-            if not w.own(b) or b.get('keyed'):
+            if not w.own(b):
                 continue
             tip = b.get('tip')
+            if b.get('keyed'):                 # a booty box: drawn so the player sees it, with its type and key; the ship does not
+                boxes.append([int(b['x']), int(b['y']), 'booty', tip, self.booty_key(tip)])   # collect it (act/base.py: no key logic)
+                continue
             kind = 'event' if b.get('event') else 'bonus' if tip == 'BONUS_BOX' else 'cargo' if tip in self.cargo_box_types() else 'other'
             boxes.append([int(b['x']), int(b['y']), kind])
         ores = [[int(o['x']), int(o['y']), o['tip']] for o in w.ores.values()]

@@ -291,7 +291,7 @@ document.addEventListener('click', e => pilDropClose(e.target.closest?.('.pil-dr
 // a pilDrop over on/off settings: [[path, label]]
 const pilDropFlags = (label, flags, none) => pilDrop(label, flags.map(([p, l, sp]) => ({ label: l, icon: pilArt(sp, 22), on: () => !!pilGet(p), set: v => pilSet(p, v) })),
   () => flags.filter(([p]) => pilGet(p)).map(([, l]) => l).join(', ') || none);
-const pilFill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false && k !== ''));
+const pilFill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false && k !== ''));   // flat(Infinity) like h(): a caller may pass arrays of [icon, node] pairs (the route)
 // a game sprite, or the panel's icon when the dump is missing
 const pilSprite = (name, size, fallback) => name && GI.index?.sprite[name] ? sprite(name, size)
   : h('span', { class: 'sprite vacant', style: { width: size + 'px', height: size + 'px' } }, icon(fallback || 'alien'));

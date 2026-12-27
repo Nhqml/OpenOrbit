@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 
 from lang import t as _
 
-REPO = 'kaanumay/OpenOrbit'
+REPO = 'Nhqml/OpenOrbit'
 BRANCH = 'main'
 API = 'https://api.github.com'
 VERSION_FILE = os.path.join('server', 'surum.txt')        # name kept (the old updater reads it); "$Format:%H %cI$" -> "<commit> <date>" in GitHub's archive

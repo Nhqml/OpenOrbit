@@ -239,6 +239,19 @@ class Live(unittest.TestCase):
         self.assertTrue(r['portals'] and r['trail'])
         self.assertTrue(Path(self.pilot.status_file).name.startswith('pilot_status_slot'))
 
+    def test_radar_shows_booty_boxes(self):
+        """Booty (keyed) boxes are drawn on the live map with their type and key, though the ship does not collect them (act/base.py)."""
+        self.w.boxes['bb'] = dict(tip='PIRATE_BOOTY', x=10500, y=6200, contents=None, end_time=None, keyed=True)
+        self.w.boxes['bn'] = dict(tip='BONUS_BOX', x=10600, y=6300, contents=None, end_time=None)
+        now = time.time()
+        self.pilot.tick(now)
+        st = json.loads(Path(self.pilot.status_file).read_text(encoding='utf8'))
+        rows = {b[2]: b for b in st['radar']['boxes']}
+        self.assertEqual(rows['booty'], [10500, 6200, 'booty', 'PIRATE_BOOTY', 'resource_booty-key'])
+        self.assertEqual(rows['bonus'][:3], [10600, 6300, 'bonus'])
+        s = self.pilot.act.snapshot(now, self.pilot.hunt_cfg(now))
+        self.assertEqual([b['hash'] for b in s['boxes']], ['bn'])   # the booty box is not a collection target
+
     def test_target_without_damage_is_left_alone(self):
         self.enable(stuck_sec=1, kite_min=0.3, kite_max=0.99)
         n = self.w.spawn_npc_at('84', 10300, 6000)

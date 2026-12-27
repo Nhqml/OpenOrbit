@@ -751,12 +751,14 @@ function pilDraw(now) {
     if (!pilDrawSprite(ctx, pilOreSprite(tip), sx, sy, IS * 0.62)) { ctx.fillStyle = '#c38bff'; ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, 7); ctx.fill(); }
     PILM.hits.push({ x: sx, y: sy, r: 7, kind: 'ore', d: tip });
   }
-  if (L.boxes) for (const [x, y, kind] of r.boxes || []) {
+  if (L.boxes) for (const [x, y, kind, tip, key] of r.boxes || []) {
     const sx = X(x), sy = Y(y);
-    if (!pilDrawSprite(ctx, kind === 'cargo' ? 'cargo_box' : 'bonus_box', sx, sy, IS * 0.7, 0, kind === 'other' ? 0.5 : 1)) {
+    // a booty box keeps its own look (world_editor.js BOX_SPRITE), the others the bonus/cargo box
+    const look = kind === 'cargo' ? 'cargo_box' : kind === 'booty' ? (typeof BOX_SPRITE !== 'undefined' && BOX_SPRITE[tip]) || 'bonus_box_green' : 'bonus_box';
+    if (!pilDrawSprite(ctx, look, sx, sy, IS * 0.7, 0, kind === 'other' ? 0.5 : 1)) {
       ctx.fillStyle = '#ffb94d'; ctx.fillRect(sx - 3, sy - 3, 6, 6);
     }
-    PILM.hits.push({ x: sx, y: sy, r: 7, kind: 'box', d: kind });
+    PILM.hits.push({ x: sx, y: sy, r: 7, kind: 'box', d: kind, tip, key });
   }
   // the trail (older = fainter) and the marks (destroyed aliens, deaths; they fade in ten minutes)
   if (L.trail) {
@@ -1032,7 +1034,8 @@ function pilTip(hit, px, py) {
   } else if (hit.kind === 'portal') {
     body = [h('div', { class: 'pil-tip-head' }, art('map_portal', 'pil-tip-ic'), h('b', null, hit.d.name ? T('Portal to {0}', hit.d.name) : T('Portal')))];
   } else if (hit.kind === 'box') {
-    body = [h('b', null, { bonus: T('Bonus box'), cargo: T('Cargo box'), event: T('Event box') }[hit.d] || T('Box'))];
+    body = [h('b', null, { bonus: T('Bonus box'), cargo: T('Cargo box'), event: T('Event box'), booty: T('Booty box') }[hit.d] || T('Box'))];
+    if (hit.key) body.push(row(T('Key'), itemName(hit.key)));   // a booty box: the key that opens it
   } else if (hit.kind === 'ore') {
     const o = (PIL.cat.ores || []).find(x => x.id === hit.d);
     body = [h('b', null, o ? itemName(o.loot) : T('Ore'))];

@@ -190,6 +190,12 @@ class Base:
     def cargo_box_types():
         return W.CARGO_BOXES
 
+    @staticmethod
+    def booty_key(tip):
+        """The key a keyed (booty) box of this type needs (loot.py BOXES); None for the other boxes. The radar shows the box with it;
+        the ship itself does not collect booty boxes (no key logic, and moving off cancels the opening: World.booty_tick)."""
+        return (W.LOOT.BOXES.get(tip) or {}).get('key')
+
     def attackable(self, n, now, ammo):
         """The ship's lasers can hurt it now and it is the hero's to take: not immune, not tagged by someone else, not fighting a player bot."""
         w = self.w

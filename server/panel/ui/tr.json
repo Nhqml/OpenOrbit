@@ -3987,5 +3987,8 @@
 "The folder contains more than one mod.": "Klasörde birden fazla mod var.",
 "Choose the mod's folder": "Modun klasörünü seç",
 ".zip file": ".zip dosyası",
-"Import from this computer": "Bu bilgisayardan içe aktar"
+"Import from this computer": "Bu bilgisayardan içe aktar",
+"Priority step": "Öncelik adımı",
+"Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Bunu bir sapma bütçesi gibi düşün: listedeki her bir üst sıra, bu kadar birim ekstra uçuş değerindedir. Bot yakındaki kutuları görmezden mi geliyor? Düşür. En üst türün için haritanın öbür ucuna mı uçuyor? Yükselt. 0: her zaman en yakın kutu; yüksek değer: liste sırası katı olarak izlenir.",
+"Booty log": "Ganimet günlüğü"
 }

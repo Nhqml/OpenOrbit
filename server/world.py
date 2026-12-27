@@ -457,6 +457,7 @@ class World:
         self.combat_music = False                                     # is combat music playing (music_tick)
         self.streak = [0, 0.0, 0]                                     # kill streak: count, last kill, last announced threshold
         self.kill_hooks = []                                          # on an alien reward (w, npc, x, y) -> messages (Ö3: extra_events.py)
+        self.booty_hooks = []                                         # a keyed box opened (w, kind, got): Auto Mode's count and Booty log (pilot)
         self.damage_hooks = []        # damage taken by the hero (w, dmg, killer, source_player): PvP damage shares (galactic_strife.py)
         self.death_hooks = []         # the hero destroyed (w, killer, source_player) -> messages (galactic_strife.py)
         self.free_repair = lambda: False     # the death screen's repairs cost nothing now (Galactic Strife's Reputation Fever)
@@ -2443,6 +2444,8 @@ class World:
         if box.get('ledger'):
             RT.note(self.p, box['ledger'])                              # logbook: "… booty key used"
         got = LOOT.pick_all(self.p, kind)                                 # if an Epic pack comes out, all the parts
+        for hk in self.booty_hooks:                                       # Auto Mode: the session's count and the panel's Booty log
+            hk(self, kind, got)
         msgs += [('RemoveCollectableCommand', {'collected': True, 'hash': h})]
         if LOOT.key_line(self.p, kind):
             msgs.append(legacy(LOOT.key_line(self.p, kind)))

@@ -1,16 +1,19 @@
 """Auto Mode session statistics (the panel shows the totals, the rates per hour and their curves) and a short journal of what the bot did.
 
 Journal lines are kept as an English template with {0} placeholders and its values, so the panel shows them in its own language (pilot.js
-PIL_NOTES lists every template); the server log gets the English text."""
+PIL_NOTES lists every template); the server log gets the English text. The booty log lists the keyed boxes opened this session with their
+contents (World.finish_booty's booty_hooks, the newest BOOTY_LOG_MAX kept), for the panel's Booty log card."""
 import time
 from collections import deque
 
 KEYS = ('kills', 'boxes', 'deaths', 'revives', 'jumps', 'ep', 'honor', 'credits', 'uridium', 'spent_credits', 'spent_uridium', 'sales', 'gates',
-        'spent_uridium_gates', 'spent_uridium_build')
+        'spent_uridium_gates', 'spent_uridium_build', 'booty')   # booty: keyed boxes opened (Booty mode, World.finish_booty's hook)
 CURVE = ('kills', 'credits', 'uridium', 'ep', 'honor')     # sampled for the panel's curves
 SAMPLE_SEC = 60
 SAMPLES = 240                 # four hours at one sample a minute (older samples are thinned out, see sample())
 JOURNAL = 80
+BOOTY_LOG_MAX = 1000          # the Booty log keeps the newest this many boxes (a safeguard: the status file, written every
+                              # second, stays small; the session's booty counter still totals every box opened)
 
 
 def text(key, args):
@@ -29,6 +32,7 @@ class Stats:
         self.d['started'] = now
         self.d['stop_reason'] = ''
         self.journal = deque(maxlen=JOURNAL)
+        self.booty_log = []           # the booty boxes opened this session: [time, type, [[loot, count], ...]] (newest BOOTY_LOG_MAX kept)
         self.curve = [[0] + [0] * len(CURVE)] if now else []      # [seconds since the start, *CURVE totals]
         self.sampled = now
 
@@ -40,6 +44,14 @@ class Stats:
 
     def note(self, key, args=(), now=None):
         self.journal.append((int(now or time.time()), key, [a if isinstance(a, (int, float)) else str(a) for a in args]))
+
+    def booty(self, kind, got, now=None):
+        """A booty box opened (World.finish_booty, booty_hooks): counted in the session's totals and logged with its contents for the
+        panel's Booty log card (pilot.js pilRailBootyLog). Past BOOTY_LOG_MAX the oldest entries are dropped (the counter keeps them)."""
+        self.add('booty')
+        self.booty_log.append([int(now or time.time()), kind, [[loot, n] for loot, n in got]])
+        if len(self.booty_log) > BOOTY_LOG_MAX:
+            del self.booty_log[:-BOOTY_LOG_MAX]
 
     def sample(self, now):
         """One point of the curves every SAMPLE_SEC (called every second); past SAMPLES points every other one is dropped, so a long
@@ -69,4 +81,4 @@ class Stats:
     def view(self, now=None):
         now = now or time.time()
         live = [int(now - self.d['started'])] + [self.d[k] for k in CURVE] if self.d['started'] else None
-        return dict(self.d, journal=list(self.journal), curve=self.curve + ([live] if live else []), curve_keys=list(CURVE))
+        return dict(self.d, journal=list(self.journal), booty_log=list(self.booty_log), curve=self.curve + ([live] if live else []), curve_keys=list(CURVE))

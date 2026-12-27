@@ -386,22 +386,24 @@ function pilCommand() {
     on && st.stats?.started ? h('span', null, T('Running for {0}', fmtDur(Date.now() / 1000 - st.stats.started))) : null);
 }
 
-// ------------------------------------------------------------ the rail: ship, target, session, journal
+// ------------------------------------------------------------ the rail: ship, target, session, journal, booty log
 function pilRail() {
   const rail = PIL.els.rail, st = pilSt(), r = pilRadar();
   if (!rail._pil) {
-    const q = { ship: h('div', { class: 'card' }), target: h('div', { class: 'card' }), session: h('div', { class: 'card' }), journal: h('div', { class: 'card' }) };
+    const q = { ship: h('div', { class: 'card' }), target: h('div', { class: 'card' }), session: h('div', { class: 'card' }), journal: h('div', { class: 'card' }),
+      bootylog: h('div', { class: 'card' }) };
     rail._pil = Object.assign(q, { shipSig: '', sessionSig: '' });
-    rail.replaceChildren(q.ship, q.target, q.session, q.journal);
+    rail.replaceChildren(q.ship, q.target, q.session, q.journal, q.bootylog);
   }
   const q = rail._pil;
   pilRailShip(q, r);
   pilRailTarget(q.target, st, r);
   const s = st.stats || {};
-  const sig = JSON.stringify([s.kills, s.credits, s.uridium, s.ep, s.honor, s.boxes, s.deaths, s.revives, s.spent_credits, s.spent_uridium,
+  const sig = JSON.stringify([s.kills, s.credits, s.uridium, s.ep, s.honor, s.boxes, s.booty, s.deaths, s.revives, s.spent_credits, s.spent_uridium,
     (s.curve || []).length, s.started, Math.floor(Date.now() / 60000)]);
-  if (sig !== q.sessionSig && !q.session.matches(':hover')) { q.sessionSig = sig; pilRailSession(q.session, s); }
+  if (sig !== q.sessionSig && !q.session.matches(':hover')) { q.sessionSig = sig; pilRailSession(q.session, s, st.run_mode); }
   pilRailJournal(q.journal, s.journal || []);
+  pilRailBootyLog(q.bootylog, s.booty_log || [], st.run_mode);
 }
 
 const pilGauge = (label, cur, max, color, text) => {
@@ -480,7 +482,7 @@ function pilSpark(curve, idx, color) {
   return svg;
 }
 
-function pilRailSession(card, s) {
+function pilRailSession(card, s, mode) {
   const curve = s.curve || [], keys = s.curve_keys || [];
   const hours = s.started ? (Date.now() / 1000 - s.started) / 3600 : 0;
   const rate = k => hours >= 5 / 60 ? T('{0} per hour', fmtN(Math.round((s[k] || 0) / hours))) : T('rate after 5 min');
@@ -501,7 +503,9 @@ function pilRailSession(card, s) {
   pilFill(card, h('h3', null, icon('clock'), T('Session')),
     s.started ? [h('div', { class: 'pil-tiles' }, tile(pilTag('npc_71_icon', T('Aliens')), 'kills', '#ffb94d'), tile(pilTag('currency_credits', T('Credits')), 'credits', '#40dfff'),
       tile(pilTag('currency_uridium', T('Uridium')), 'uridium', '#9b71f4'), tile(pilTag('currency_experience', T('Experience')), 'ep', '#3ee59b')),
-    h('div', { class: 'pil-facts' }, fact(pilTag('bonus_box', T('Boxes')), fmtN(s.boxes || 0)), fact(pilTag('currency_honour', T('Honor')), fmtN(s.honor || 0)),
+    h('div', { class: 'pil-facts' }, fact(pilTag('bonus_box', T('Boxes')), fmtN(s.boxes || 0)),
+      ...(mode === 'booty' ? [fact(pilTag('booty_box_green', T('Booty boxes')), fmtN(s.booty || 0))] : []),
+      fact(pilTag('currency_honour', T('Honor')), fmtN(s.honor || 0)),
       fact(T('Deaths / repairs'), fmtN(s.deaths || 0) + ' / ' + fmtN(s.revives || 0)), fact(pilTag('icon_gate', T('Portals')), fmtN(s.jumps || 0)),
       fact(T('Spent'), fmtN(s.spent_credits || 0) + ' C · ' + fmtN(s.spent_uridium || 0) + ' U')),
     s.stop_reason && PIL_STOP[s.stop_reason] ? h('p', { class: 'muted small', style: { margin: '8px 0 0' } }, T('Last stop: {0}', T(PIL_STOP[s.stop_reason]))) : null]
@@ -519,6 +523,25 @@ function pilRailJournal(card, journal) {
   pilFill(card, h('h3', null, icon('note'), T('Journal')),
     journal.length ? h('ul', { class: 'pil-journal' }, journal.slice(-40).reverse().map((e, i) => h('li', { class: i < fresh ? 'new' : '' },
       h('time', null, fmt(e[0])), h('span', null, line(e))))) : h('p', { class: 'muted small' }, T('Nothing yet.')));
+}
+
+// The booty boxes opened this session with their contents (server/pilot/stats.py Stats.booty, World.finish_booty's hook): [time, type, [[loot, count], ...]].
+// Shown in Booty mode (or while the log has entries); the server keeps the newest 1000 (Stats.BOOTY_LOG_MAX), newest first here.
+function pilRailBootyLog(card, log, mode) {
+  const show = mode === 'booty' || log.length > 0;
+  card.style.display = show ? '' : 'none';
+  if (!show) return;
+  if (card._n === log.length && card._last === pilSig(log[log.length - 1])) return;
+  const fresh = card._n == null ? 0 : Math.max(0, log.length - card._n);
+  card._n = log.length;
+  card._last = pilSig(log[log.length - 1]);
+  const fmt = t => new Date(t * 1000).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const name = tip => (PIL.cat.booty_types || []).find(b => b.id === tip)?.name || tip;
+  const got = e => (e[2] || []).map(([loot, n]) => itemName(loot) + (n > 1 ? ' ×' + fmtN(n) : '')).join(', ') || '—';
+  pilFill(card, h('h3', null, icon('crown'), T('Booty log'), h('span', { class: 'spacer' }), h('small', null, fmtN(log.length))),
+    log.length ? h('ul', { class: 'pil-journal pil-bootylog' }, log.slice().reverse().map((e, i) => h('li', { class: i < fresh ? 'new' : '' },
+      h('time', null, fmt(e[0])), h('span', null, h('b', null, name(e[1])), h('span', { class: 'muted' }, ' · ' + got(e))))))
+      : h('p', { class: 'muted small' }, T('Nothing yet.')));
 }
 
 // ------------------------------------------------------------ the tactical map
@@ -1331,7 +1354,10 @@ PILC.push({ id: 'booty', tab: 'mode:booty', order: 10, build: () => pilCard([PIL
     pilLabel(T('Maps'), T('In this order. The ship moves on when a map has no box left to open.'), pilMapList('booty.maps', T('Start map'))),
     pilLabel(T('Next map after (s)'), T('Seconds without a box to open. 0: never.'), pilNum('booty.leave_empty_sec', 0, 3600, 10)))),
   pilSection(T('What to open'), h('div', { class: 'pil-form' },
-    pilLabel(T('Box types'), T('In this order (priority). Empty: every type whose key you hold.'), pilBootyTypes())))) });
+    pilLabel(T('Box types'), T('In this order (priority). Empty: every type whose key you hold.'), pilBootyTypes()),
+    pilLabel(T('Box distance'), T('Boxes farther from the ship are ignored.'), pilNum('booty.radius', 0, 30000, 100)),
+    pilLabel(T('Priority step'), T('Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.'),
+      pilNum('booty.prio_step', 0, 20000, 100))))) });
 
 // ------------------------------------------------------------ Combat
 PILC.push({ id: 'combat', tab: 'combat', order: 10, build: () => {

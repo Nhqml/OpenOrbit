@@ -260,6 +260,10 @@ BLOCKS = {
     'booty': {                                     # Booty mode: keyed boxes only (no hunting, no key bought)
         'maps': ('ints', [], 20),                  # empty: the map where the bot started
         'types': ('strs', [], 20),                 # box types (loot.py BOXES keys) in priority order; empty: every type whose key is in stock
+        'radius': ('int', 30000, 0, 30000),        # the mode's own box distance (hunt_cfg puts it in cfg 'box_radius'; the shared
+        'prio_step': ('int', 1500, 0, 20000),      # box_radius field is not shown in this mode); 30000 covers a whole map
+                                                   # map units one place in the type list is worth in brain.pick_box's cost (0: the nearest
+                                                   # box first, a big value: the strict order of the list)
         'leave_empty_sec': ('int', 120, 0, 3600),  # no box to open for this long: on to the next map of the list (0: never)
     },
 }
@@ -412,12 +416,14 @@ def read_json(path):
         return None
 
 
-def write_json(path, d):
+def write_json(path, d, indent=1):
+    """Writes d as JSON (atomically: a temporary file, then a rename). indent=1 pretty-prints (the settings a human reads);
+    indent=None writes one compact line (the status file the panel parses, written every second)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = '%s.%d.%d.tmp' % (path, os.getpid(), threading.get_ident())     # the panel and the game (and their threads) write the same file
     try:
         with open(tmp, 'w', encoding='utf8') as fh:
-            json.dump(d, fh, ensure_ascii=False, indent=1)
+            json.dump(d, fh, ensure_ascii=False, indent=indent)
         os.replace(tmp, path)
     except BaseException:
         try:

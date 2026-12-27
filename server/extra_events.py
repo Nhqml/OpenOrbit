@@ -184,6 +184,7 @@ class ExtraEvents:
     def attach(self, world):
         self.world = world
         world.kill_hooks.append(lambda w, n, x, y: self._each('on_kill', w, n, x, y))
+        world.booty_hooks.append(lambda w, kind, got: self._each('on_booty', w, kind, got))
         world.event_resend = self.resend_msgs
         return self._each('attach', world)
 

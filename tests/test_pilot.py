@@ -83,7 +83,7 @@ class Settings(unittest.TestCase):
     def test_booty_mode_settings(self):
         c = C.clean({'mode': 'booty', 'booty': {'maps': [1, 'x', 2, 2], 'types': ['PIRATE_BOOTY', 5, 'PIRATE_BOOTY'], 'leave_empty_sec': 'x'}})
         self.assertEqual(c['mode'], 'booty')
-        self.assertEqual(c['booty'], {'maps': [1, 2], 'types': ['PIRATE_BOOTY'], 'leave_empty_sec': 120})
+        self.assertEqual(c['booty'], {'maps': [1, 2], 'types': ['PIRATE_BOOTY'], 'radius': 30000, 'prio_step': 1500, 'leave_empty_sec': 120})
         self.assertEqual(C.clean({'mode': 'booty'})['booty']['types'], [])          # empty: every type whose key is in stock
         self.assertEqual(C.clean({'mode': 'nonsense'})['mode'], 'hunt')             # an unknown mode falls back
         self.assertIn('booty', C.THEN)                                              # a gate/quest can switch to it
@@ -155,13 +155,45 @@ class Decisions(unittest.TestCase):
         self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(ignore_boxes={'a'}), [])['hash'], 'b')
         self.assertIsNone(B.pick_box(snap(boxes=boxes), cfg(avoid=[[5000, 4900, 5500, 5100]]), []))
 
-    def test_booty_box_type_priority_goes_before_distance(self):
-        """Booty mode: a box of a higher-priority type is flown to before a nearer one of a lower type (brain.pick_box's prio)."""
+    def test_booty_box_priority_weighed_against_distance(self):
+        """Booty mode (brain.pick_box): a box costs its distance plus its type's place in the list times booty.prio_step, so a nearer
+        box of a lower-priority type wins once the higher-priority one is more than the step farther away."""
         boxes = [dict(hash='near', x=5400, y=5000, kind='booty', tip='PIRATE_BOOTY_RED', prio=1),
                  dict(hash='far', x=6300, y=5000, kind='booty', tip='PIRATE_BOOTY', prio=0)]
-        self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(boxes={'booty': True}), [])['hash'], 'far')
-        boxes[0]['prio'] = boxes[1]['prio'] = 0                    # same priority: the nearer one
-        self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(boxes={'booty': True}), [])['hash'], 'near')
+        c = cfg(boxes={'booty': True})
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'far')      # 1300 < 400 + 1500 (the default step)
+        c['booty']['prio_step'] = 0                                                  # 0: the nearest box first
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'near')
+        c['booty']['prio_step'] = 10000                                             # a big step: the strict order of the list
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'far')
+        boxes[0]['prio'] = boxes[1]['prio'] = 0                                     # the same place in the list: the nearer one
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'near')
+
+    def test_booty_box_being_flown_to_is_kept(self):
+        """Booty mode (brain.pick_box): the box being flown to (cfg 'box_current') is kept while it is still there, left only for
+        another clearly cheaper by BOX_SWITCH_MARGIN (no switching between boxes mid-flight); gone or ignored, it is dropped. The
+        other modes' boxes are not kept (Hunt is unchanged)."""
+        def boxes(cur_x, alt_x, kind='booty'):
+            return [dict(hash='cur', x=cur_x, y=5000, kind=kind, tip='PIRATE_BOOTY', prio=0),
+                    dict(hash='alt', x=alt_x, y=5000, kind=kind, tip='PIRATE_BOOTY', prio=0)]
+        c = cfg(boxes={'booty': True}, box_current='cur')
+        c['booty']['prio_step'] = 0                       # nearest first: only the distance counts
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5400)), c, [])['hash'], 'cur')   # 400 cheaper: within the margin
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'alt')   # 700 cheaper: clearly better
+        c['box_current'] = 'gone'                          # the current box is no more: the best of what is left
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'alt')
+        c['box_current'], c['ignore_boxes'] = 'cur', {'cur'}   # ignored: dropped like a gone one
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'alt')
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100, 'bonus')), cfg(box_current='cur'), [])['hash'], 'alt')
+
+    def test_booty_prio_step_is_cleaned(self):
+        """booty.prio_step and booty.radius (config.py): the defaults, and clamped to their limits."""
+        self.assertEqual(C.clean({})['booty']['prio_step'], 1500)
+        self.assertEqual(C.clean({'booty': {'prio_step': 'x'}})['booty']['prio_step'], 1500)
+        self.assertEqual(C.clean({'booty': {'prio_step': 99999}})['booty']['prio_step'], 20000)
+        self.assertEqual(C.clean({})['booty']['radius'], 30000)
+        self.assertEqual(C.clean({'booty': {'radius': 99999}})['booty']['radius'], 30000)
+        self.assertEqual(C.clean({'booty': {'radius': -5}})['booty']['radius'], 0)
 
     def test_booty_mode_allows_boxes_only(self):
         """Booty mode (tasks/modes.py): boxes and patrol, no hunting, no harvesting, no selling; its own maps and empty timer."""
@@ -220,6 +252,46 @@ class Journal(unittest.TestCase):
         self.assertTrue(notes)
         missing = [n for n in notes if "N('%s')" % n.replace("'", "\\'") not in PANEL_JS and 'N("%s")' % n not in PANEL_JS]
         self.assertFalse(missing)
+
+    def test_booty_open_is_counted_and_logged(self):
+        """Stats.booty (World.finish_booty's hook): the session's booty count and the log entry with the contents, in the status view."""
+        st = Stats()
+        st.reset(1000.0)
+        st.booty('PIRATE_BOOTY', [('currency_credits', 5000), ('resource_uridium', 2)], now=1001.0)
+        st.booty('PIRATE_BOOTY_GOLD', [('currency_uridium', 100)], now=1002.0)
+        self.assertEqual(st['booty'], 2)
+        self.assertEqual(st.booty_log, [[1001, 'PIRATE_BOOTY', [['currency_credits', 5000], ['resource_uridium', 2]]],
+                                        [1002, 'PIRATE_BOOTY_GOLD', [['currency_uridium', 100]]]])
+        v = st.view(1003.0)
+        self.assertEqual(v['booty'], 2)
+        self.assertEqual(len(v['booty_log']), 2)
+        st.reset(2000.0)                                  # a new session: the count and the log restart
+        self.assertEqual(st['booty'], 0)
+        self.assertEqual(st.booty_log, [])
+
+    def test_on_booty_hook_counts_only_while_running(self):
+        """Pilot.on_booty (extra_events' booty_hooks wiring): the world must be the pilot's own and the bot running."""
+        st = Stats()
+        st.reset(1000.0)
+        me = SimpleNamespace(world='w', running=True, stats=st)
+        self.assertEqual(Pilot.on_booty(me, 'w', 'PIRATE_BOOTY', [('currency_credits', 1)]), [])
+        self.assertEqual(st['booty'], 1)
+        Pilot.on_booty(me, 'other', 'PIRATE_BOOTY', [])          # another world: ignored
+        me.running = False
+        Pilot.on_booty(me, 'w', 'PIRATE_BOOTY', [])              # the bot is off: ignored
+        self.assertEqual(st['booty'], 1)
+
+    def test_booty_log_is_capped_keeping_the_newest(self):
+        """Stats.booty past BOOTY_LOG_MAX drops the oldest entries (the status file stays small); the counter still totals them all."""
+        from pilot.stats import BOOTY_LOG_MAX
+        st = Stats()
+        st.reset(1000.0)
+        for i in range(BOOTY_LOG_MAX + 5):
+            st.booty('PIRATE_BOOTY', [('currency_credits', i)], now=1000.0 + i)
+        self.assertEqual(st['booty'], BOOTY_LOG_MAX + 5)          # the counter keeps every box
+        self.assertEqual(len(st.booty_log), BOOTY_LOG_MAX)
+        self.assertEqual(st.booty_log[0][0], 1005)                # the oldest five were dropped
+        self.assertEqual(st.booty_log[-1][2], [['currency_credits', BOOTY_LOG_MAX + 4]])   # the newest kept
 
 
 class Live(unittest.TestCase):
@@ -306,6 +378,68 @@ class Live(unittest.TestCase):
         self.assertNotIn('bb', self.w.boxes)
         self.assertEqual(self.p.resource('resource_booty-key'), 1)
         self.assertIn('nk', self.w.boxes)                            # the red box (no key) was never touched
+
+    def test_booty_open_reaches_the_session_stats_and_log(self):
+        """A booty box opened (World.finish_booty) fires booty_hooks -> Pilot.on_booty: the session's booty count and the Booty log
+        entry with the contents (the wiring of extra_events.attach is simulated here, as the Live harness attaches the pilot directly)."""
+        self.enable(move_mode='server', roam=False, mode='booty')
+        self.w.booty_hooks.append(lambda w, kind, got: self.pilot.on_booty(w, kind, got))
+        self.p.add_resource('resource_booty-key', 1)
+        self.w.boxes['bb'] = dict(tip='PIRATE_BOOTY', x=10600, y=6000, contents=None, end_time=None, keyed=True)
+        now = time.time()
+        self.pilot.step(now)
+        end = self.w.hero.t1 + 0.01
+        self.pilot.step(end)
+        if 'bb' in self.w.boxes and self.w.collect_wish:
+            self.w.collect_tick(end)
+        self.assertIsNotNone(self.w.opening)
+        self.w.booty_tick(self.w.opening['end_time'] + 0.01)         # the opening finishes: the hook fires
+        self.assertEqual(self.pilot.stats['booty'], 1)
+        self.assertEqual(len(self.pilot.stats.booty_log), 1)
+        t, kind, got = self.pilot.stats.booty_log[0]
+        self.assertEqual(kind, 'PIRATE_BOOTY')
+        self.assertTrue(got and all(len(row) == 2 for row in got))   # [[loot, count], ...]
+        self.pilot.tick(time.time())                                 # the status file is written on the tick
+        raw = Path(self.pilot.status_file).read_text(encoding='utf8')
+        self.assertNotIn('\n', raw)                                  # compact: one line (write_json indent=None)
+        st = json.loads(raw)
+        self.assertEqual(st['stats']['booty'], 1)                    # the status file carries the count and the log
+        self.assertEqual(len(st['stats']['booty_log']), 1)
+
+    def test_booty_mode_uses_its_own_box_distance(self):
+        """hunt_cfg in Booty mode puts booty.radius into cfg 'box_radius' (the shared box_radius field is not shown in this mode)."""
+        self.enable(mode='booty', booty={'maps': [], 'types': [], 'radius': 12345, 'prio_step': 1500, 'leave_empty_sec': 120})
+        self.assertEqual(self.pilot.hunt_cfg(time.time())['box_radius'], 12345)
+        self.enable(mode='hunt', box_radius=777)
+        self.assertEqual(self.pilot.hunt_cfg(time.time())['box_radius'], 777)   # the other modes keep the shared setting
+
+    def test_booty_jump_detours_only_for_a_close_box(self):
+        """On a map jump (the 'travel' errand) Booty mode takes a box close by (BOOTY_DETOUR) before the jump goes on, and flies past
+        a far one; the stop's 'home' errand is never detoured."""
+        from pilot.system import BOOTY_DETOUR
+        self.p.d['pilot']['factionId'] = 1                   # MMO: 1-2 is its own map (the default profile is EIC, level 1)
+        self.enable(move_mode='server', roam=False, mode='booty',
+                    booty={'maps': [2], 'types': [], 'radius': 30000, 'prio_step': 1500, 'leave_empty_sec': 120})
+        self.p.add_resource('resource_booty-key', 2)
+        now = time.time()
+        self.assertEqual(self.pilot.hunt_cfg(now)['box_radius'], 30000)
+        self.w.boxes['far'] = dict(tip='PIRATE_BOOTY', x=10000 + BOOTY_DETOUR + 500, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.step(now)                                         # the only box is beyond the detour radius: the jump goes on
+        self.assertEqual(self.pilot.errand, 'travel')
+        self.assertEqual(self.pilot.mode, 'travel')
+        self.w.boxes['near'] = dict(tip='PIRATE_BOOTY', x=10000 + 1500, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.act.sent.clear()
+        self.pilot.step(now + 1.0)                                   # a box spawns close by: taken before the jump
+        self.assertEqual(self.pilot.mode, 'box')
+        self.assertEqual(self.pilot.box_hash, 'near')
+        self.pilot.step(now + 1.8)                                   # the move order itself is throttled (MOVE_EVERY 0.6 s, the
+        x, y, _ = self.pilot.act.sent[-1]                            # errand's portal order goes first in the same step)
+        self.assertEqual((x, y), (11500, 6000))                      # flies onto the near box, not to the portal
+        self.pilot.homing = 'dead'                                   # the stop's flight home is never detoured (the hero spawns at
+        self.pilot.mode = self.pilot.box_hash = None                 # the station, so the stop itself ends the errand at once)
+        self.pilot.step(now + 2.6)
+        self.assertNotEqual(self.pilot.mode, 'box')
+        self.assertIsNone(self.pilot.box_hash)
 
     def test_target_without_damage_is_left_alone(self):
         self.enable(stuck_sec=1, kite_min=0.3, kite_max=0.99)

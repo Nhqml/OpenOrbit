@@ -39,6 +39,7 @@ IGNORE_SEC = 60               # a target that took no damage is left alone this 
 BOX_PROGRESS = 100            # getting this much closer to the box restarts its BOX_SEC timer
 BOX_SEC = 20                  # flying to the same box this long without taking it: the box is skipped
 BOX_IGNORE_SEC = 300
+BOOTY_DETOUR = 2500           # on a map jump (Booty mode): a box this close is taken before the jump goes on (fight_or_collect's detour)
 TRAIL = 300                   # the ship's trail on the panel's map: one point a second (5 minutes)
 TRAIL_STEP = 40               # a new point only after this many units of flight
 MARKS = 60                    # where aliens were destroyed / the ship died, on this map
@@ -100,6 +101,7 @@ class Pilot:
         self.escaping = False           # fleeing from too much fire (overwhelmed): on to the safe zone even once out of the aliens' range
         self.escape_rest = 0.0          # no escape before then (ESCAPE_REST)
         self.box_track = None           # (box hash, since when, shortest distance seen): track_box
+        self.box_hash = None            # the box being flown to (brain.pick_box keeps it: no switching mid-flight)
         self.set_mode(None)
 
     def set_mode(self, mode):
@@ -123,7 +125,7 @@ class Pilot:
         self.act = A.Actions(world, self.cfg['move_mode'], self.session)
         self.act.gate_ok = lambda key: GATES.can_build(self, key)          # Quests mode: a gate it may build and play
         self.target = None
-        self.track = self.box_track = None
+        self.track = self.box_track = self.box_hash = None
         self.ignored.clear()                        # alien ids / box hashes restart with every World
         self.box_ignored.clear()
         self.empty_since = None                     # a new map: its own empty-map timer
@@ -146,7 +148,7 @@ class Pilot:
         if self.running:
             self.stats.sample(now)
         try:
-            C.write_json(self.status_file, self.status(now))
+            C.write_json(self.status_file, self.status(now), indent=None)   # compact: one line, written every second
         except OSError:
             pass
         return []
@@ -165,6 +167,12 @@ class Pilot:
         """An alien the hero destroyed (World.kill_hooks): a mark on the panel's map."""
         if world is self.world:
             self.mark('kill', x, y)
+        return []
+
+    def on_booty(self, world, kind, got):
+        """A keyed box opened (World.finish_booty, booty_hooks): the session's booty count and the panel's Booty log, with the contents."""
+        if world is self.world and self.running:
+            self.stats.booty(kind, got)
         return []
 
     # ------------------------------------------------------------ helpers for the tasks
@@ -338,7 +346,8 @@ class Pilot:
                     del d[k]
         out = dict(self.cfg, aliens=self.cfg['aliens'].get(m, []), priority=self.cfg['priority'].get(m, []), hunting=MODES.allows(self, 'hunt'),
                    forbid=(), work=z.get('work'), avoid=z.get('avoid') or [],
-                   ignore={k for k, t in self.ignored.items() if t > now}, ignore_boxes={k for k, t in self.box_ignored.items() if t > now})
+                   ignore={k for k, t in self.ignored.items() if t > now}, ignore_boxes={k for k, t in self.box_ignored.items() if t > now},
+                   box_current=self.box_hash)
         g, r = self.quest_goal, self.quest_rules
         if MODES.current(self) == 'quest' and g and r is not None:
             out.update(forbid=r['forbid'], aliens=QUESTS.aliens(self, int(m)) if out['hunting'] else [])
@@ -371,8 +380,9 @@ class Pilot:
             out['pvp'] = ()                         # enemy pilots near: the enemy player bots are the targets (act/players.pvp_targets)
         if MODES.current(self) == 'booty':
             out['boxes'] = {'booty': True}          # only the keyed boxes count as boxes now (act/base.py: the chosen types whose key
-            out['booty_types'] = self.cfg['booty']['types']   # is in stock; brain.pick_box goes by the type's priority, then distance)
-        return out
+            out['booty_types'] = self.cfg['booty']['types']   # is in stock); brain.pick_box weighs the type's place in the order against
+            out['box_radius'] = self.cfg['booty']['radius']    # the distance (booty.prio_step), keeps the box being flown to, and uses
+        return out                                     # the mode's own box distance (booty.radius), not the shared box_radius
 
     def overwhelmed(self, s, cfg):
         """The aliens' fire would destroy the ship within escape_sec (brain.time_to_die): it leaves for a safe zone before its HP gets low
@@ -447,7 +457,7 @@ class Pilot:
         if now - self.box_track[1] < BOX_SEC:
             return False
         self.box_ignored[h] = now + BOX_IGNORE_SEC
-        self.box_track = None
+        self.box_track = self.box_hash = None
         self.note('Could not take a box: skipped.')
         return True
 
@@ -471,13 +481,25 @@ class Pilot:
                 self.mode = label
             return bool(label) or not self.cfg['enabled']
 
+        def detour():
+            """On an errand, a box taken first -> ('box', box) or None. Booty mode on a map jump ('travel': never on 'home', the stop
+            must not be delayed): a box close by (BOOTY_DETOUR) is opened before the jump goes on, so obvious booty that spawns on the
+            way is not flown past; far boxes are left to the jump."""
+            if self.errand != 'travel' or MODES.current(self) != 'booty':
+                return None
+            box = B.pick_box(s, dict(cfg, box_radius=BOOTY_DETOUR), B.threats(s, cfg, None))
+            return ('box', box) if box is not None else None
+
         def hunt():
             return B.decide(s, cfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes'), defend=cfg['defend'])
 
         if not cfg['clear_path']:
             if errand():
-                return
-            kind, it = hunt()
+                kind, it = detour() or (None, None)
+                if kind is None:
+                    return
+            else:
+                kind, it = hunt()
         else:
             on_way = bool(self.errand)              # the last step's errand: on the way, the aggressive aliens first
             kind, it = B.decide(s, cfg, self.target, hunt=False, boxes=False, defend=cfg['defend'] or on_way)
@@ -487,15 +509,18 @@ class Pilot:
                     kind, it = 'fight', a
             if kind != 'fight':
                 if errand():
-                    return
-                kind, it = hunt()
+                    kind, it = detour() or (None, None)
+                    if kind is None:
+                        return
+                else:
+                    kind, it = hunt()
         if kind == 'fight':
             hx, hy = s['hero']
             d = B.dist(hx, hy, it['x'], it['y'])
             if self.track_target(s, it, d, now):
                 return
             TRAVEL.busy(self)
-            self.box_track = None
+            self.box_track = self.box_hash = None
             self.mode, self.target = 'fight', it['id']
             shot = B.defend_shot(s, cfg, it, self.shot, cfg['defend'])    # the main target out of range: an attacker in range meanwhile
             leech = self.sab_target(s, cfg, it)
@@ -534,9 +559,10 @@ class Pilot:
                 return
             TRAVEL.busy(self)
             self.mode = 'box'
+            self.box_hash = it['hash']                  # kept while it is there (brain.pick_box: no switching mid-flight)
             act.collect(it['hash'], now)               # flies onto the box, takes it there
             return
-        self.box_track = None
+        self.box_track = self.box_hash = None
         qg = self.quest_goal if MODES.current(self) == 'quest' else None
         playing = MODES.current(self) == 'gate' or (qg and qg['kind'] in ('gate', 'egate'))
         g = act.gate_portal() if playing else None      # Galaxy gate mode or a quest's gate: in another mode the player picks

@@ -35,6 +35,7 @@ RING_POINTS = 16
 DANGER_W, PATH_W = 4000, 1500   # a point's score: its depth in threat zones and the depth of the way there, against the distance to fly
 PRIORITY_W = 4000           # a priority alien counts as this much closer than it is
 WAY_CHECK = 6               # on a map with walls: the distance flown around them is worked out for this many best candidates
+BOX_SWITCH_MARGIN = 500     # a booty box being flown to is left for another only when the other's cost is this much lower (the turn costs more)
 LURE_HP = 70                # % HP: below it the ship does not go into an immobile alien's zone to draw a target out
 LURE_HITS = 4               # a lure only if HP + shield take this many shots of the immobile alien (Mindfire Behemoth: 145k)
 LURE_W = 6000               # a target only a lure can reach counts as this much farther
@@ -351,16 +352,27 @@ def needs_lure(s, cfg, t):
 
 
 def pick_box(s, cfg, thr):
-    """The box to fly to: the allowed kinds near the ship, out of danger and the areas to avoid. A booty box (Booty mode) goes by its
-    type's priority first (prio: its place in the chosen order), then by distance; the others by distance alone."""
+    """The box to fly to: the allowed kinds near the ship, out of danger and the areas to avoid. A booty box (Booty mode) costs its
+    distance plus its type's place in the chosen order times booty.prio_step (config.py: map units one priority level is worth; 0: the
+    nearest box first, a big value: the strict order of the list). The box being flown to (cfg 'box_current') is kept while it is still there,
+    left only for a clearly cheaper one (BOX_SWITCH_MARGIN: no switching between far boxes mid-flight). The other boxes go by distance
+    alone (no prio, no current box outside Booty mode)."""
     hx, hy = s['hero']
     ignore = cfg.get('ignore_boxes') or ()
     kinds = cfg['boxes']
+    step = (cfg.get('booty') or {}).get('prio_step') or 0
     boxes = [b for b in s['boxes'] if (kinds.get(b['kind']) or (b.get('material') and kinds.get('material')))
              and dist(b['x'], b['y'], hx, hy) <= cfg['box_radius']
              and danger(b['x'], b['y'], thr) == 0 and b['hash'] not in ignore and takes(b['x'], b['y'], cfg)
              and not walled(s, b['x'], b['y'])]
-    return by_way(s, boxes, lambda b, d: (b.get('prio', 0), d))
+    cost = lambda b, d: d + b.get('prio', 0) * step
+    best = by_way(s, boxes, cost)
+    cur = next((b for b in boxes if b['hash'] == cfg.get('box_current')), None)
+    if cur is None or best is None or best['hash'] == cur['hash'] or cur.get('kind') != 'booty':
+        return best
+    way = s.get('way')                    # the current box stays unless the other is clearly cheaper (by the distance really flown)
+    flown = lambda b: way(b['x'], b['y']) if way else dist(b['x'], b['y'], hx, hy)
+    return cur if cost(best, flown(best)) >= cost(cur, flown(cur)) - BOX_SWITCH_MARGIN else best
 
 
 def keep_band(s, cfg, t):

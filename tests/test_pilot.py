@@ -80,6 +80,14 @@ class Settings(unittest.TestCase):
         self.assertNotEqual(a, b)
         self.assertTrue(a.endswith('pilot_status_alpha.json'))
 
+    def test_booty_mode_settings(self):
+        c = C.clean({'mode': 'booty', 'booty': {'maps': [1, 'x', 2, 2], 'types': ['PIRATE_BOOTY', 5, 'PIRATE_BOOTY'], 'leave_empty_sec': 'x'}})
+        self.assertEqual(c['mode'], 'booty')
+        self.assertEqual(c['booty'], {'maps': [1, 2], 'types': ['PIRATE_BOOTY'], 'leave_empty_sec': 120})
+        self.assertEqual(C.clean({'mode': 'booty'})['booty']['types'], [])          # empty: every type whose key is in stock
+        self.assertEqual(C.clean({'mode': 'nonsense'})['mode'], 'hunt')             # an unknown mode falls back
+        self.assertIn('booty', C.THEN)                                              # a gate/quest can switch to it
+
 
 class Decisions(unittest.TestCase):
     def test_target_outside_the_work_area_is_not_taken(self):
@@ -146,6 +154,23 @@ class Decisions(unittest.TestCase):
         boxes = [dict(hash='a', x=5100, y=5000, kind='bonus'), dict(hash='b', x=5400, y=5000, kind='bonus')]
         self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(ignore_boxes={'a'}), [])['hash'], 'b')
         self.assertIsNone(B.pick_box(snap(boxes=boxes), cfg(avoid=[[5000, 4900, 5500, 5100]]), []))
+
+    def test_booty_box_type_priority_goes_before_distance(self):
+        """Booty mode: a box of a higher-priority type is flown to before a nearer one of a lower type (brain.pick_box's prio)."""
+        boxes = [dict(hash='near', x=5400, y=5000, kind='booty', tip='PIRATE_BOOTY_RED', prio=1),
+                 dict(hash='far', x=6300, y=5000, kind='booty', tip='PIRATE_BOOTY', prio=0)]
+        self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(boxes={'booty': True}), [])['hash'], 'far')
+        boxes[0]['prio'] = boxes[1]['prio'] = 0                    # same priority: the nearer one
+        self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(boxes={'booty': True}), [])['hash'], 'near')
+
+    def test_booty_mode_allows_boxes_only(self):
+        """Booty mode (tasks/modes.py): boxes and patrol, no hunting, no harvesting, no selling; its own maps and empty timer."""
+        p = SimpleNamespace(act=SimpleNamespace(in_gate=lambda: False, can_enter=lambda m: True), run_mode='booty', quest_goal=None,
+                            cfg=C.clean({'mode': 'booty', 'booty': {'maps': [1, 2], 'leave_empty_sec': 45}}), start_map=1, unsafe={})
+        self.assertTrue(MODES.allows(p, 'boxes') and MODES.allows(p, 'roam'))
+        self.assertFalse(MODES.allows(p, 'hunt') or MODES.allows(p, 'harvest') or MODES.allows(p, 'sell'))
+        self.assertEqual(MODES.maps(p, 0), [1, 2])
+        self.assertEqual(MODES.leave_empty_sec(p), 45)
 
     def test_kite_point_keeps_out_of_an_area_to_avoid(self):
         s = snap([npc(1, 5000, 5000)], hero=(5000, 5100))
@@ -251,6 +276,36 @@ class Live(unittest.TestCase):
         self.assertEqual(rows['bonus'][:3], [10600, 6300, 'bonus'])
         s = self.pilot.act.snapshot(now, self.pilot.hunt_cfg(now))
         self.assertEqual([b['hash'] for b in s['boxes']], ['bn'])   # the booty box is not a collection target
+
+    def test_booty_mode_opens_a_box_whose_key_is_held(self):
+        """Booty mode: a keyed box whose key is in stock is flown to and opened (World.open_booty); a box without its key is left
+        alone (act/base.py's snapshot filter), and the ship stays on the box while it opens (moving off would cancel it)."""
+        self.enable(move_mode='server', roam=False, mode='booty')
+        self.p.add_resource('resource_booty-key', 2)
+        self.w.boxes['bb'] = dict(tip='PIRATE_BOOTY', x=10600, y=6000, contents=None, end_time=None, keyed=True)
+        self.w.boxes['nk'] = dict(tip='PIRATE_BOOTY_RED', x=10800, y=6000, contents=None, end_time=None, keyed=True)   # no red key
+        now = time.time()
+        s = self.pilot.act.snapshot(now, self.pilot.hunt_cfg(now))
+        self.assertEqual([(b['hash'], b['kind'], b['prio']) for b in s['boxes']], [('bb', 'booty', 0)])   # only the green box
+        self.pilot.step(now)
+        self.assertEqual(self.pilot.mode, 'box')
+        x, y, _ = self.pilot.act.sent[-1]
+        self.assertEqual((x, y), (10600, 6000))                      # flies onto the green box, not the red one
+        end = self.w.hero.t1 + 0.01
+        self.pilot.step(end)                                         # on the box: the collect is asked (the real clock decides
+        if 'bb' in self.w.boxes and self.w.collect_wish:             # whether it is taken at once or as the world loop's wish)
+            self.w.collect_tick(end)
+        self.assertIsNotNone(self.w.opening)                         # the opening has started (the key was there)
+        self.assertEqual(self.w.opening['h'], 'bb')
+        self.assertIn('bb', self.w.boxes)                            # the box stays until the opening time is over
+        self.pilot.act.sent.clear()
+        self.pilot.step(end + 0.5)
+        self.assertEqual(self.pilot.mode, 'box')                     # opening: the ship stays on it
+        self.assertFalse(self.pilot.act.sent)
+        self.w.booty_tick(self.w.opening['end_time'] + 0.01)         # the time is up: the key is spent, the box gone
+        self.assertNotIn('bb', self.w.boxes)
+        self.assertEqual(self.p.resource('resource_booty-key'), 1)
+        self.assertIn('nk', self.w.boxes)                            # the red box (no key) was never touched
 
     def test_target_without_damage_is_left_alone(self):
         self.enable(stuck_sec=1, kite_min=0.3, kite_max=0.99)

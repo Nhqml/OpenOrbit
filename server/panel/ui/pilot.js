@@ -61,6 +61,7 @@ const PIL_MODES = {
   gate: { name: N('Galaxy gate'), ic: 'star', sp: 'icon_gate', sub: N('Plays a gate wave by wave') },
   quest: { name: N('Quests'), ic: 'note', sp: 'homestation_questgiver', sub: N('Follows your active quests') },
   mining: { name: N('Mining'), ic: 'cart', sp: 'resource_ore_promerium', sub: N('Harvests ore and sells it') },
+  booty: { name: N('Booty'), ic: 'crown', sp: 'booty_box_green', sub: N('Opens booty boxes with your keys') },
 };
 // 'mode' is the chosen mode's tab (its name and icon come from PIL_MODES)
 const PIL_TABS = [['mode', '', ''], ['combat', N('Combat'), 'play', 'damage_laser_100x100'], ['support', N('Support'), 'zap', 'booster_normal'],
@@ -110,7 +111,8 @@ const PIL_QKIND = { q_kill: N('aliens to destroy'), q_visit: N('a map to visit')
   q_die: N('losing the ship'), q_mine: N('mines to lay') };
 const PIL_WHEN = [['hp', N('HP below (%)')], ['shield', N('Shield below (%)')], ['fight', N('While fighting')], ['big', N('Target HP at least')], ['always', N('As soon as ready')]];
 // A mode's "then" setting: what the bot does when the mode has nothing left to do.
-const PIL_THEN = [['stop', N('Stop')], ['hunt', N('Switch to Hunt')], ['quest', N('Switch to Quests')], ['mining', N('Switch to Mining')]];
+const PIL_THEN = [['stop', N('Stop')], ['hunt', N('Switch to Hunt')], ['quest', N('Switch to Quests')], ['mining', N('Switch to Mining')],
+  ['booty', N('Switch to Booty')]];
 const PIL_COMPANY = { 1: ['MMO', '#ff5a5a'], 2: ['EIC', '#4aa3ff'], 3: ['VRU', '#46d27f'] };
 
 // Small per-browser memory (the open tab, the map's layers); the page works without it.
@@ -329,7 +331,7 @@ function pilOrderList(path, items, name, hint, emptyText) {
   const box = h('div');
   const draw = () => {
     const sel = pilGet(path) || [], all = items();
-    const add = h('select', { class: 'input', onchange: e => { if (e.target.value) pilSet(path, [...sel, +e.target.value]).then(draw); } },
+    const add = h('select', { class: 'input', onchange: e => { const it = all.find(x => String(x.id) === e.target.value); if (it) pilSet(path, [...sel, it.id]).then(draw); } },
       h('option', { value: '' }, all.length ? hint : T('Start the game once to fill this list.')),
       all.filter(x => !sel.includes(x.id)).map(x => h('option', { value: x.id, disabled: x.disabled }, x.label || x.name)));
     box.replaceChildren(
@@ -345,7 +347,7 @@ const pilMapList = (path, emptyText) => pilOrderList(path, () => (PIL.cat.maps |
   label: m.open === false ? m.name + ' (' + T('level {0}', m.level) + ')' : m.name })), null, T('Add a map…'), emptyText);
 
 // ------------------------------------------------------------ the command bar
-// The four modes as tiles, Start/Stop, then one line: the state, what the ship is doing and why it waits. The tiles and the button are
+// The mode tiles, Start/Stop, then one line: the state, what the ship is doing and why it waits. The tiles and the button are
 // built once (the button again when the state changes); the line is filled every second.
 function pilCommand() {
   const card = PIL.els.cmd, d = PIL.data, st = pilSt(), cfg = d.config, on = cfg.enabled;
@@ -528,6 +530,12 @@ const PIL_LAYERS = [['aliens', N('Aliens'), '#ff5d6c', ''], ['pilots', N('Pilots
 const PIL_TOOLS = [['look', N('Look'), 'cursor'], ['work', N('Work area'), 'area'], ['avoid', N('Area to avoid'), 'ban'], ['erase', N('Remove an area'), 'eraser']];
 const PIL_TOOL_HINT = { work: N('Drag a rectangle: the ship hunts, collects and patrols only inside it (one work area per map).'),
   avoid: N('Drag a rectangle: the ship never flies into it nor takes anything inside it.'), erase: N('Click an area to remove it.') };
+// A booty box's look on the map: its own chest sprite where the client has one (the five classic colors). The other
+// types have no box sprite at all — in the client they are prefabs (3D models / particle effects), not atlas sprites,
+// and the *_100x100 booty images are shop tiles — so they all draw as the green booty chest and the tooltip names the
+// type (PIL.cat.booty_types) and its key.
+const PIL_BOOTY_SPRITE = { PIRATE_BOOTY: 'booty_box_green', PIRATE_BOOTY_GOLD: 'booty_box_gold', PIRATE_BOOTY_RED: 'booty_box_red',
+  PIRATE_BOOTY_BLUE: 'booty_box_blue', PIRATE_BOOTY_SILVER: 'booty_box_silver' };
 const PILM = { el: null, cv: null, ctx: null, W: 0, H: 0, dpr: 1, view: { s: 0, x: 0, y: 0 }, fitS: 0, follow: true, tool: 'look', layers: {},
   r: null, at: 0, last: 0, disp: new Map(), head: -Math.PI / 2, hover: null, drag: null, pop: null, raf: 0, imgs: {}, mapId: null, hits: [] };
 
@@ -753,11 +761,14 @@ function pilDraw(now) {
   }
   if (L.boxes) for (const [x, y, kind, tip, key] of r.boxes || []) {
     const sx = X(x), sy = Y(y);
-    // a booty box keeps its own look (world_editor.js BOX_SPRITE), the others the bonus/cargo box
-    const look = kind === 'cargo' ? 'cargo_box' : kind === 'booty' ? (typeof BOX_SPRITE !== 'undefined' && BOX_SPRITE[tip]) || 'bonus_box_green' : 'bonus_box';
-    if (!pilDrawSprite(ctx, look, sx, sy, IS * 0.7, 0, kind === 'other' ? 0.5 : 1)) {
-      ctx.fillStyle = '#ffb94d'; ctx.fillRect(sx - 3, sy - 3, 6, 6);
+    // try each look in turn until one draws (a sprite missing from the game's dump falls through to the next)
+    const looks = kind === 'booty' ? [PIL_BOOTY_SPRITE[tip], 'booty_box_green']
+      : [kind === 'cargo' ? 'cargo_box' : 'bonus_box'];
+    let drawn = false;
+    for (const look of looks) {
+      if (look && pilDrawSprite(ctx, look, sx, sy, IS * 0.7, 0, kind === 'other' ? 0.5 : 1)) { drawn = true; break; }
     }
+    if (!drawn) { ctx.fillStyle = '#ffb94d'; ctx.fillRect(sx - 3, sy - 3, 6, 6); }
     PILM.hits.push({ x: sx, y: sy, r: 7, kind: 'box', d: kind, tip, key });
   }
   // the trail (older = fainter) and the marks (destroyed aliens, deaths; they fade in ten minutes)
@@ -1034,7 +1045,10 @@ function pilTip(hit, px, py) {
   } else if (hit.kind === 'portal') {
     body = [h('div', { class: 'pil-tip-head' }, art('map_portal', 'pil-tip-ic'), h('b', null, hit.d.name ? T('Portal to {0}', hit.d.name) : T('Portal')))];
   } else if (hit.kind === 'box') {
-    body = [h('b', null, { bonus: T('Bonus box'), cargo: T('Cargo box'), event: T('Event box'), booty: T('Booty box') }[hit.d] || T('Box'))];
+    // a booty box: the specific type's name from the catalog (the marks of the types without their own chest all look
+    // alike), else the generic label
+    const booty = hit.d === 'booty' && (PIL.cat.booty_types || []).find(b => b.id === hit.tip);
+    body = [h('b', null, booty ? booty.name : { bonus: T('Bonus box'), cargo: T('Cargo box'), event: T('Event box'), booty: T('Booty box') }[hit.d] || T('Box'))];
     if (hit.key) body.push(row(T('Key'), itemName(hit.key)));   // a booty box: the key that opens it
   } else if (hit.kind === 'ore') {
     const o = (PIL.cat.ores || []).find(x => x.id === hit.d);
@@ -1074,11 +1088,11 @@ function pilPopOpen(hit, px, py) {
       h('label', { class: 'pil-check' }, h('input', { type: 'checkbox', checked: prio, onchange: e => pilPrioritySet(mapId, tip, e.target.checked) }),
         h('span', null, T('Priority: taken first when one is around'))));
     } else if (hit.kind === 'portal') {
-      const mode = PIL.data.config.mode, path = mode === 'mining' ? 'mining.maps' : 'travel.maps', tid = hit.d.target;
+      const mode = PIL.data.config.mode, path = mode === 'mining' ? 'mining.maps' : mode === 'booty' ? 'booty.maps' : 'travel.maps', tid = hit.d.target;
       const known = (PIL.cat.maps || []).some(m => m.id === tid && m.open !== false), list = pilGet(path) || [];
       pilFill(el, close, h('div', { class: 'pil-pop-head' }, art('map_portal', 'pil-tip-ic'), h('div', null, h('b', null, hit.d.name ? T('Portal to {0}', hit.d.name) : T('Portal')),
         h('small', null, hit.d.kind === 'map' ? T('Leads to another map') : T('Galaxy gate or event portal')))),
-      hit.d.kind === 'map' && known && (mode === 'hunt' || mode === 'mining')
+      hit.d.kind === 'map' && known && (mode === 'hunt' || mode === 'mining' || mode === 'booty')
         ? (list.includes(tid) ? h('p', { class: 'muted small', style: { margin: 0 } }, T("{0} is already in the mode's maps.", hit.d.name))
           : btn(T("Add {0} to the mode's maps", hit.d.name), () => pilSet(path, [...list, tid]).then(() => { pop.refresh(); pilCards(); }), 'sm', 'plus'))
         : null);
@@ -1191,7 +1205,7 @@ PILC.push({ id: 'aliens', tab: ['mode:hunt', 'mode:quest'], order: 20, build: ()
   PIL.data.config.mode === 'quest' ? T('In Quests mode the quest picks the aliens; the stars still say which ones go first.') : null,
   h('div', { class: 'pil-aliens' })) });
 
-PILC.push({ id: 'areas', tab: ['mode:hunt', 'mode:quest', 'mode:mining'], order: 25, build: () => pilCard('area', T('Areas on the map'),
+PILC.push({ id: 'areas', tab: ['mode:hunt', 'mode:quest', 'mode:mining', 'mode:booty'], order: 25, build: () => pilCard('area', T('Areas on the map'),
   T('Draw them on the map above. In the work area the ship hunts, collects and patrols; it never enters an area to avoid. One set per map.'),
   h('div', { class: 'pil-areas-box' })) });
 
@@ -1307,6 +1321,17 @@ PILC.push({ id: 'mining', tab: 'mode:mining', order: 10, build: () => pilCard([P
     pilLabel(T('Ores'), null, pilOrePick('mining.types')),
     pilLabel(T('Ore distance'), null, pilNum('mining.radius', 0, 30000, 100)))),
   pilSection(null, h('div', { class: 'pil-form' }, pilCargo('mining', true), pilSellAt('mining.sell_free')))) });
+
+// ------------------------------------------------------------ Booty mode
+const pilBootyTypes = () => pilOrderList('booty.types', () => (PIL.cat.booty_types || []).map(b => ({ id: b.id, disabled: !b.spawns,
+  name: b.name + (b.spawns ? '' : ' (' + T('does not spawn') + ')') })), id => id, T('Add a box type…'), T('Every type whose key you hold'));
+PILC.push({ id: 'booty', tab: 'mode:booty', order: 10, build: () => pilCard([PIL_MODES.booty.sp, 'crown'], T('Booty'),
+  T('The ship only opens booty boxes: it does not hunt, it only fights back. A box is flown to only when its key is in your inventory; no key is ever bought.'),
+  pilSection(T('Where'), h('div', { class: 'pil-form' },
+    pilLabel(T('Maps'), T('In this order. The ship moves on when a map has no box left to open.'), pilMapList('booty.maps', T('Start map'))),
+    pilLabel(T('Next map after (s)'), T('Seconds without a box to open. 0: never.'), pilNum('booty.leave_empty_sec', 0, 3600, 10)))),
+  pilSection(T('What to open'), h('div', { class: 'pil-form' },
+    pilLabel(T('Box types'), T('In this order (priority). Empty: every type whose key you hold.'), pilBootyTypes())))) });
 
 // ------------------------------------------------------------ Combat
 PILC.push({ id: 'combat', tab: 'combat', order: 10, build: () => {

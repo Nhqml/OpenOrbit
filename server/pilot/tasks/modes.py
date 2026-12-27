@@ -4,11 +4,13 @@ resupply, enemy pilots, after a death, stop conditions) run in every mode.
   gate    a galaxy gate end to end (tasks/gates.py); off the gate map it does not hunt, it only fights back
   quest   the active quests lead the bot (tasks/quests.py): their aliens, maps, points, ore, the quest giver; it hunts only for them
   mining  harvests the chosen ores on the Mining maps and sells the cargo at the base; it does not hunt, it only fights back
+  booty   opens the keyed boxes on the Booty maps whose key the ship holds (the chosen types first); it does not hunt, it only fights
+          back, and it never buys a key (a box without its key in stock is left alone)
 A mode with nothing left to do (gate done / not built / out of lives, no quest to play) goes on with its 'then' setting: stop, or another
 mode (Pilot.mode_end; the running mode is Pilot.run_mode, the chosen one stays in the settings). Inside any gate map the waves are fought."""
 from . import economy as ECON, gates as GATES, quests as QUESTS, stop as STOP, travel as TRAVEL
 
-NAMES = {'hunt': 'Hunt', 'gate': 'Galaxy gate', 'quest': 'Quests', 'mining': 'Mining'}
+NAMES = {'hunt': 'Hunt', 'gate': 'Galaxy gate', 'quest': 'Quests', 'mining': 'Mining', 'booty': 'Booty'}
 THEN_BLOCK = {'gate': 'gates', 'quest': 'quests'}         # the modes that can end, and where their 'then' is
 
 
@@ -30,6 +32,8 @@ def allows(pilot, what):
                 or (what == 'sell' and bool(g) and (g['kind'] == 'ore' or g['box'] in ('cargo', 'material')) and c['ore']['sell']))
     if m == 'mining':
         return what in ('harvest', 'sell', 'roam')
+    if m == 'booty':
+        return what in ('boxes', 'roam')      # the keyed boxes are the work; aliens are only fought back (cfg 'defend')
     return False                                            # gate mode off the gate map: only its trip
 
 
@@ -51,6 +55,8 @@ def maps(pilot, now):
         out = pilot.quest_maps or []
     elif m == 'mining':
         out = c['mining']['maps'] or start
+    elif m == 'booty':
+        out = c['booty']['maps'] or start
     else:
         out = []
     ok = [x for x in out if pilot.unsafe.get(x, 0) <= now and pilot.act.can_enter(x)]
@@ -59,7 +65,7 @@ def maps(pilot, now):
 
 def first_maps(pilot, maps):
     """The maps to choose from first: a quest's own maps without the other companies' (enemy pilots) while one is left. A PvP quest and the
-    lists the player made (Hunt, Mining, a grind goal on the Hunt maps): all of them. In Quests mode the player's quest maps
+    lists the player made (Hunt, Mining, Booty, a grind goal on the Hunt maps): all of them. In Quests mode the player's quest maps
     (quests.maps) go before all this: the first one of them that is among the quest's."""
     g = pilot.quest_goal
     if current(pilot) != 'quest' or not g:
@@ -75,7 +81,8 @@ def first_maps(pilot, maps):
 def leave_empty_sec(pilot):
     m, g = current(pilot), pilot.quest_goal
     grind = m == 'quest' and g and g['kind'] == 'grind' and pilot.quest_maps       # a grind goal rotates the Hunt travel maps
-    return pilot.cfg['travel']['leave_empty_sec'] if m == 'hunt' or grind else pilot.cfg['mining']['leave_empty_sec'] if m == 'mining' else 0
+    return (pilot.cfg['travel']['leave_empty_sec'] if m == 'hunt' or grind else pilot.cfg['mining']['leave_empty_sec'] if m == 'mining'
+            else pilot.cfg['booty']['leave_empty_sec'] if m == 'booty' else 0)
 
 
 def goal(pilot, s, now):

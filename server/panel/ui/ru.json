@@ -3989,6 +3989,6 @@
   ".zip file": "Файл .zip",
   "Import from this computer": "Импорт с этого компьютера",
   "Priority step": "Шаг приоритета",
-  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Представьте это как бюджет объезда: каждое место выше в вашем списке стоит столько единиц дополнительного полёта. Бот игнорирует ящики рядом? Уменьшите. Летит через всю карту ради вашего основного типа? Увеличьте. 0: всегда ближайший ящик; высокое значение: порядок списка строго соблюдается.",
+  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Представьте это как бюджет объезда: каждое место выше в вашем списке стоит столько единиц дополнительного полёта. Бот игнорирует ящики рядом? Уменьшите. Не соблюдает порядок вашего списка? Увеличьте. 0: всегда ближайший ящик; высокое значение: порядок списка строго соблюдается.",
   "Booty log": "Журнал добычи"
 }

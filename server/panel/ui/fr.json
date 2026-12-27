@@ -3989,6 +3989,6 @@
   ".zip file": "Fichier .zip",
   "Import from this computer": "Importer depuis cet ordinateur",
   "Priority step": "Palier de priorité",
-  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Voyez-le comme un budget de détour : chaque place plus haut dans votre liste vaut autant d'unités de vol supplémentaire. Le bot ignore les caisses proches ? Baissez-le. Il traverse la carte pour votre type principal ? Augmentez-le. 0 : toujours la caisse la plus proche ; une valeur élevée : l'ordre de la liste est strictement suivi.",
+  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Voyez-le comme un budget de détour : chaque place plus haut dans votre liste vaut autant d'unités de vol supplémentaire. Le bot ignore les caisses proches ? Baissez-le. Il ne suit pas l'ordre de votre liste ? Augmentez-le. 0 : toujours la caisse la plus proche ; une valeur élevée : l'ordre de la liste est strictement suivi.",
   "Booty log": "Journal de butin"
 }

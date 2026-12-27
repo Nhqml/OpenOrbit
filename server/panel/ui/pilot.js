@@ -1356,7 +1356,7 @@ PILC.push({ id: 'booty', tab: 'mode:booty', order: 10, build: () => pilCard([PIL
   pilSection(T('What to open'), h('div', { class: 'pil-form' },
     pilLabel(T('Box types'), T('In this order (priority). Empty: every type whose key you hold.'), pilBootyTypes()),
     pilLabel(T('Box distance'), T('Boxes farther from the ship are ignored.'), pilNum('booty.radius', 0, 30000, 100)),
-    pilLabel(T('Priority step'), T('Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.'),
+    pilLabel(T('Priority step'), T('Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.'),
       pilNum('booty.prio_step', 0, 20000, 100))))) });
 
 // ------------------------------------------------------------ Combat

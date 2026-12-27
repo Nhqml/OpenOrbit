@@ -3989,6 +3989,6 @@
   ".zip file": "Archivo .zip",
   "Import from this computer": "Importar desde este ordenador",
   "Priority step": "Paso de prioridad",
-  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Piensa en ello como un presupuesto de desvío: cada puesto más alto en tu lista vale estas unidades de vuelo extra. ¿El bot ignora las cajas cercanas? Bájalo. ¿Cruza el mapa por tu tipo principal? Súbelo. 0: siempre la caja más cercana; un valor alto: se sigue estrictamente el orden de la lista.",
+  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Piensa en ello como un presupuesto de desvío: cada puesto más alto en tu lista vale estas unidades de vuelo extra. ¿El bot ignora las cajas cercanas? Bájalo. ¿No sigue el orden de tu lista? Súbelo. 0: siempre la caja más cercana; un valor alto: se sigue estrictamente el orden de la lista.",
   "Booty log": "Registro de botín"
 }

@@ -3989,6 +3989,6 @@
   ".zip file": ".zip-Datei",
   "Import from this computer": "Von diesem Computer importieren",
   "Priority step": "Prioritätsschritt",
-  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Stell es dir wie ein Umwegbudget vor: jeder Platz höher in deiner Liste ist so viele Einheiten Extraflug wert. Ignoriert der Bot Kisten in deiner Nähe? Verringere es. Fliegt er für deinen obersten Typ über die ganze Karte? Erhöhe es. 0: immer die nächste Kiste; ein hoher Wert: die Listenreihenfolge wird strikt befolgt.",
+  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Stell es dir wie ein Umwegbudget vor: jeder Platz höher in deiner Liste ist so viele Einheiten Extraflug wert. Ignoriert der Bot Kisten in deiner Nähe? Verringere es. Hält er sich nicht an deine Listenreihenfolge? Erhöhe es. 0: immer die nächste Kiste; ein hoher Wert: die Listenreihenfolge wird strikt befolgt.",
   "Booty log": "Beuteprotokoll"
 }

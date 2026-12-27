@@ -3989,6 +3989,6 @@
   ".zip file": "Plik .zip",
   "Import from this computer": "Importuj z tego komputera",
   "Priority step": "Krok priorytetu",
-  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It crosses the map for your top type? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Potraktuj to jako budżet objazdu: każde wyższe miejsce na liście warte jest tyle jednostek dodatkowego lotu. Bot ignoruje skrzynie w pobliżu? Zmniejsz. Przelatuje przez mapę dla twojego głównego typu? Zwiększ. 0: zawsze najbliższa skrzynia; wysoka wartość: kolejność listy jest ściśle przestrzegana.",
+  "Think of it as a detour budget: each place higher in your list is worth this many units of extra flight. The bot ignores boxes near you? Lower it. It ignores your list order? Raise it. 0: always the nearest box; a high value: your list order is followed strictly.": "Potraktuj to jako budżet objazdu: każde wyższe miejsce na liście warte jest tyle jednostek dodatkowego lotu. Bot ignoruje skrzynie w pobliżu? Zmniejsz. Nie stosuje się do kolejności listy? Zwiększ. 0: zawsze najbliższa skrzynia; wysoka wartość: kolejność listy jest ściśle przestrzegana.",
   "Booty log": "Dziennik łupów"
 }

@@ -39,7 +39,8 @@ IGNORE_SEC = 60               # a target that took no damage is left alone this 
 BOX_PROGRESS = 100            # getting this much closer to the box restarts its BOX_SEC timer
 BOX_SEC = 20                  # flying to the same box this long without taking it: the box is skipped
 BOX_IGNORE_SEC = 300
-BOOTY_DETOUR = 2500           # on a map jump (Booty mode): a box this close is taken before the jump goes on (fight_or_collect's detour)
+BOOTY_DETOUR = 2500           # Booty mode: a box this close is opened before the current goal goes on — on a map jump, or on the
+                              # way to the committed box (fight_or_collect's close_box); one screen, swept along as the ship flies
 TRAIL = 300                   # the ship's trail on the panel's map: one point a second (5 minutes)
 TRAIL_STEP = 40               # a new point only after this many units of flight
 MARKS = 60                    # where aliens were destroyed / the ship died, on this map
@@ -101,7 +102,8 @@ class Pilot:
         self.escaping = False           # fleeing from too much fire (overwhelmed): on to the safe zone even once out of the aliens' range
         self.escape_rest = 0.0          # no escape before then (ESCAPE_REST)
         self.box_track = None           # (box hash, since when, shortest distance seen): track_box
-        self.box_hash = None            # the box being flown to (brain.pick_box keeps it: no switching mid-flight)
+        self.box_hash = None            # the committed box (brain.pick_box keeps it: no switching mid-flight)
+        self.detour_hash = None         # the on-the-way box being opened first (close_box), tracked separately
         self.set_mode(None)
 
     def set_mode(self, mode):
@@ -125,7 +127,7 @@ class Pilot:
         self.act = A.Actions(world, self.cfg['move_mode'], self.session)
         self.act.gate_ok = lambda key: GATES.can_build(self, key)          # Quests mode: a gate it may build and play
         self.target = None
-        self.track = self.box_track = self.box_hash = None
+        self.track = self.box_track = self.box_hash = self.detour_hash = None
         self.ignored.clear()                        # alien ids / box hashes restart with every World
         self.box_ignored.clear()
         self.empty_since = None                     # a new map: its own empty-map timer
@@ -286,6 +288,7 @@ class Pilot:
         why = act.busy()
         if why == 'dead':
             self.state, self.reason, self.mode, self.target = 'paused', 'dead', None, None
+            self.box_track = None                   # interruption: the stuck timer restarts, the commitment is kept
             return RECOVER.dead(self, now)
         self.dead_at = None
         if why is None and act.client_autopilot():
@@ -294,6 +297,7 @@ class Pilot:
             why = 'manual'
         if why:
             self.state, self.reason = 'paused', why
+            self.box_track = None                   # interruption: the stuck timer restarts, the commitment is kept
             if why == 'manual':
                 pick = act.player_target()          # the player picked a target by hand: keep it on resume (not the attacker fired at)
                 if pick is not None and pick != self.shot:
@@ -307,6 +311,7 @@ class Pilot:
                 self.stop(r)
         QUESTS.update(self, now)                    # Quests mode: the quest's aliens and maps (its end can stop the bot)
         if not self.cfg['enabled']:
+            self.box_track = None
             return
         hunt = self.hunt_cfg(now)
         s = act.snapshot(now, hunt)
@@ -318,6 +323,7 @@ class Pilot:
         label = PLAYERS.run(self, s, now)           # enemy pilots: hide / leave the map / stop
         if label:
             self.mode, self.errand = label, ''
+            self.box_track = None                   # interruption: the stuck timer restarts, the commitment is kept
             return
         over = now >= self.escape_rest and self.overwhelmed(s, hunt)
         if self.mode in ('flee', 'repair') or hp < hunt['flee_hp'] or over:
@@ -330,6 +336,7 @@ class Pilot:
                 self.mode, self.escaping = None, False
                 self.note('Repaired: back to work.')
             else:
+                self.box_track = None               # interruption: the stuck timer restarts, the commitment is kept
                 return self.safety(s, hunt, now, over)
         self.fight_or_collect(s, hunt, now)
 
@@ -450,16 +457,39 @@ class Pilot:
         return True
 
     def track_box(self, h, d, now):
-        """Flying to the same box for BOX_SEC without getting closer (d: its distance): the box is skipped -> whether it was."""
+        """Flying to the same box for BOX_SEC without getting closer (d: its distance, flown around walls when the map has them):
+        the box is skipped -> whether it was. The timer only runs while the box is actually being pursued: every interruption
+        (fight, flee, pause, errand, opening) resets it (fight_or_collect, step)."""
         if self.box_track is None or self.box_track[0] != h or d < self.box_track[2] - BOX_PROGRESS:
             self.box_track = (h, now, d)
             return False
         if now - self.box_track[1] < BOX_SEC:
             return False
         self.box_ignored[h] = now + BOX_IGNORE_SEC
-        self.box_track = self.box_hash = None
+        self.box_track = None
+        if self.box_hash == h:
+            self.box_hash = None                    # only the ignored box's own tracker is dropped
+        if self.detour_hash == h:
+            self.detour_hash = None
         self.note('Could not take a box: skipped.')
         return True
+
+    def close_box(self, s, cfg):
+        """Booty mode: the best box within BOOTY_DETOUR of the ship, opened before the current goal goes on — on a map jump
+        ('travel' errand), or on the way to the committed box. The commitment (box_hash) is never given up; the close box is
+        tracked separately (detour_hash, itself kept while it is a candidate) so it is not switched mid-flight either. Only a box
+        closer than the committed one is worth the detour (a box behind the ship is not on the way). -> the box or None."""
+        if MODES.current(self) != 'booty' or self.errand not in ('', 'travel'):
+            return None                                   # the stop's flight home is never detoured
+        if self.errand != 'travel' and not self.box_hash:
+            return None                                   # no commitment yet: the cost-based pick stands
+        box = B.pick_box(s, dict(cfg, box_radius=BOOTY_DETOUR, box_current=self.detour_hash), B.threats(s, cfg, None))
+        if box is not None and box['hash'] != self.box_hash and self.box_hash:
+            committed = next((b for b in s['boxes'] if b['hash'] == self.box_hash), None)
+            if committed is not None and B.dist(box['x'], box['y'], *s['hero']) >= B.dist(committed['x'], committed['y'], *s['hero']):
+                box = None                                # farther than the committed box: not on the way
+        self.detour_hash = box['hash'] if box is not None and box['hash'] != self.box_hash else None
+        return box
 
     def fight_or_collect(self, s, cfg, now):
         """The mode's errand (going home, the gate trip, selling, quest giver, another map) takes the ship before any new target or box.
@@ -471,6 +501,7 @@ class Pilot:
             self.target = None
         if act.w.opening and act.w.opening['h'] in act.w.boxes:
             self.mode = 'box'                       # a booty box is opening: stay on it for the opening time (moving off cancels it)
+            self.box_track = None                   # not flying: the stuck timer restarts
             return
 
         def errand():
@@ -481,23 +512,16 @@ class Pilot:
                 self.mode = label
             return bool(label) or not self.cfg['enabled']
 
-        def detour():
-            """On an errand, a box taken first -> ('box', box) or None. Booty mode on a map jump ('travel': never on 'home', the stop
-            must not be delayed): a box close by (BOOTY_DETOUR) is opened before the jump goes on, so obvious booty that spawns on the
-            way is not flown past; far boxes are left to the jump."""
-            if self.errand != 'travel' or MODES.current(self) != 'booty':
-                return None
-            box = B.pick_box(s, dict(cfg, box_radius=BOOTY_DETOUR), B.threats(s, cfg, None))
-            return ('box', box) if box is not None else None
-
         def hunt():
             return B.decide(s, cfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes'), defend=cfg['defend'])
 
         if not cfg['clear_path']:
             if errand():
-                kind, it = detour() or (None, None)
-                if kind is None:
+                box = self.close_box(s, cfg)
+                if box is None:
+                    self.box_track = None           # interruption: the stuck timer restarts, the commitment is kept
                     return
+                kind, it = 'box', box
             else:
                 kind, it = hunt()
         else:
@@ -509,9 +533,11 @@ class Pilot:
                     kind, it = 'fight', a
             if kind != 'fight':
                 if errand():
-                    kind, it = detour() or (None, None)
-                    if kind is None:
+                    box = self.close_box(s, cfg)
+                    if box is None:
+                        self.box_track = None
                         return
+                    kind, it = 'box', box
                 else:
                     kind, it = hunt()
         if kind == 'fight':
@@ -520,7 +546,7 @@ class Pilot:
             if self.track_target(s, it, d, now):
                 return
             TRAVEL.busy(self)
-            self.box_track = self.box_hash = None
+            self.box_track = None                   # interruption: the stuck timer restarts, the commitment is kept
             self.mode, self.target = 'fight', it['id']
             shot = B.defend_shot(s, cfg, it, self.shot, cfg['defend'])    # the main target out of range: an attacker in range meanwhile
             leech = self.sab_target(s, cfg, it)
@@ -555,14 +581,21 @@ class Pilot:
         self.leave_sab()
         self.track = None
         if kind == 'box':
-            if self.track_box(it['hash'], B.dist(*s['hero'], it['x'], it['y']), now):
+            main = it                                   # the main pick: the commitment candidate
+            if self.errand != 'travel':                 # the errand path already asked close_box
+                close = self.close_box(s, cfg)
+                if close is not None and close['hash'] != main['hash']:
+                    it = close                          # on the way: open the close box first, the commitment is kept
+            d = s['way'](it['x'], it['y']) if s.get('way') else B.dist(*s['hero'], it['x'], it['y'])
+            if self.track_box(it['hash'], d, now):      # progress is the flown distance around walls, straight otherwise
                 return
             TRAVEL.busy(self)
             self.mode = 'box'
-            self.box_hash = it['hash']                  # kept while it is there (brain.pick_box: no switching mid-flight)
+            if self.errand != 'travel' and MODES.current(self) == 'booty':
+                self.box_hash = main['hash']            # the commitment follows the main pick, never the on-the-way box
             act.collect(it['hash'], now)               # flies onto the box, takes it there
             return
-        self.box_track = self.box_hash = None
+        self.box_track = None                           # any other decision: the stuck timer restarts, the commitment is kept
         qg = self.quest_goal if MODES.current(self) == 'quest' else None
         playing = MODES.current(self) == 'gate' or (qg and qg['kind'] in ('gate', 'egate'))
         g = act.gate_portal() if playing else None      # Galaxy gate mode or a quest's gate: in another mode the player picks

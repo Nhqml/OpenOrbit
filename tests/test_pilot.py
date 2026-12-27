@@ -170,16 +170,16 @@ class Decisions(unittest.TestCase):
         self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'near')
 
     def test_booty_box_being_flown_to_is_kept(self):
-        """Booty mode (brain.pick_box): the box being flown to (cfg 'box_current') is kept while it is still there, left only for
-        another clearly cheaper by BOX_SWITCH_MARGIN (no switching between boxes mid-flight); gone or ignored, it is dropped. The
-        other modes' boxes are not kept (Hunt is unchanged)."""
+        """Booty mode (brain.pick_box): full commitment — the box being flown to (cfg 'box_current') is kept while it is still a
+        candidate, however much cheaper another one is (no switching mid-flight); gone or ignored, it is dropped and the best of
+        what is left is chosen. The other modes' boxes are not kept (Hunt is unchanged)."""
         def boxes(cur_x, alt_x, kind='booty'):
             return [dict(hash='cur', x=cur_x, y=5000, kind=kind, tip='PIRATE_BOOTY', prio=0),
                     dict(hash='alt', x=alt_x, y=5000, kind=kind, tip='PIRATE_BOOTY', prio=0)]
         c = cfg(boxes={'booty': True}, box_current='cur')
         c['booty']['prio_step'] = 0                       # nearest first: only the distance counts
-        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5400)), c, [])['hash'], 'cur')   # 400 cheaper: within the margin
-        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'alt')   # 700 cheaper: clearly better
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5400)), c, [])['hash'], 'cur')   # kept although 'alt' is closer
+        self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'cur')   # kept however much cheaper 'alt' is
         c['box_current'] = 'gone'                          # the current box is no more: the best of what is left
         self.assertEqual(B.pick_box(snap(boxes=boxes(5800, 5100)), c, [])['hash'], 'alt')
         c['box_current'], c['ignore_boxes'] = 'cur', {'cur'}   # ignored: dropped like a gone one
@@ -431,15 +431,88 @@ class Live(unittest.TestCase):
         self.pilot.act.sent.clear()
         self.pilot.step(now + 1.0)                                   # a box spawns close by: taken before the jump
         self.assertEqual(self.pilot.mode, 'box')
-        self.assertEqual(self.pilot.box_hash, 'near')
+        self.assertIsNone(self.pilot.box_hash)                       # a jump detour makes no commitment
+        self.assertEqual(self.pilot.detour_hash, 'near')
         self.pilot.step(now + 1.8)                                   # the move order itself is throttled (MOVE_EVERY 0.6 s, the
         x, y, _ = self.pilot.act.sent[-1]                            # errand's portal order goes first in the same step)
         self.assertEqual((x, y), (11500, 6000))                      # flies onto the near box, not to the portal
         self.pilot.homing = 'dead'                                   # the stop's flight home is never detoured (the hero spawns at
-        self.pilot.mode = self.pilot.box_hash = None                 # the station, so the stop itself ends the errand at once)
+        self.pilot.mode = self.pilot.box_hash = self.pilot.detour_hash = None   # the station, so the stop ends the errand at once)
         self.pilot.step(now + 2.6)
         self.assertNotEqual(self.pilot.mode, 'box')
         self.assertIsNone(self.pilot.box_hash)
+        self.assertIsNone(self.pilot.detour_hash)
+
+    def test_booty_on_the_way_box_is_opened_first_commitment_kept(self):
+        """Flying to a committed box (Booty mode): a box that pops up closer than it, within BOOTY_DETOUR, is opened first while the
+        commitment is kept (no switching); once it is gone the flight to the committed box resumes. A close box FARTHER than the
+        committed one is not chased (not on the way)."""
+        from pilot.system import BOOTY_DETOUR
+        self.enable(move_mode='server', roam=False, mode='booty',
+                    booty={'maps': [], 'types': [], 'radius': 30000, 'prio_step': 3000, 'leave_empty_sec': 120})
+        self.p.add_resource('resource_booty-key', 3)
+        now = time.time()
+        self.w.boxes['far'] = dict(tip='PIRATE_BOOTY', x=13000, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.step(now)                                         # the only box: committed to it
+        self.assertEqual(self.pilot.mode, 'box')
+        self.assertEqual(self.pilot.box_hash, 'far')
+        self.w.boxes['pop'] = dict(tip='PIRATE_BOOTY', x=10500, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.act.sent.clear()
+        self.pilot.step(now + 1.0)                                   # a closer box pops up: opened first, commitment kept
+        self.assertEqual(self.pilot.mode, 'box')
+        self.assertEqual(self.pilot.box_hash, 'far')                 # no switching, however cheaper 'pop' is
+        self.assertEqual(self.pilot.detour_hash, 'pop')
+        x, y, _ = self.pilot.act.sent[-1]
+        self.assertEqual((x, y), (10500, 6000))                      # flies onto the popped box first
+        del self.w.boxes['pop']                                      # opened: the flight to the committed box resumes
+        self.pilot.act.sent.clear()
+        self.pilot.step(now + 2.0)
+        self.assertEqual(self.pilot.box_hash, 'far')
+        self.assertIsNone(self.pilot.detour_hash)
+        x, y, _ = self.pilot.act.sent[-1]
+        self.assertEqual((x, y), (13000, 6000))                      # back to the committed box
+
+    def test_booty_on_the_way_detour_only_to_closer_boxes(self):
+        """The on-the-way detour only takes boxes CLOSER than the committed one: a higher-priority box popping up FARTHER away
+        (though within BOOTY_DETOUR) is not chased, and the commitment itself survives it (full commitment, no switching)."""
+        self.enable(move_mode='server', roam=False, mode='booty',
+                    booty={'maps': [], 'types': ['PIRATE_BOOTY', 'PIRATE_BOOTY_RED'], 'radius': 30000, 'prio_step': 3000,
+                           'leave_empty_sec': 120})       # green first (prio 0), red second (prio 1)
+        self.p.add_resource('resource_booty-key', 1)
+        self.p.add_resource('resource_booty-key-red', 1)
+        now = time.time()
+        self.w.boxes['cur'] = dict(tip='PIRATE_BOOTY_RED', x=10500, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.step(now)                                         # the only box: committed to it
+        self.assertEqual(self.pilot.box_hash, 'cur')
+        self.w.boxes['pop'] = dict(tip='PIRATE_BOOTY', x=12000, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.act.sent.clear()
+        self.pilot.step(now + 1.0)                                   # a higher-priority box pops up, but FARTHER than the committed one
+        self.assertEqual(self.pilot.mode, 'box')
+        self.assertEqual(self.pilot.box_hash, 'cur')                 # full commitment: no switch, though 'pop' is cheaper in cost
+        self.assertIsNone(self.pilot.detour_hash)                    # and not on the way either: no detour
+        x, y, _ = self.pilot.act.sent[-1]
+        self.assertEqual((x, y), (10500, 6000))                      # stays on the committed box
+
+    def test_booty_commitment_survives_an_interruption(self):
+        """A manual pause interrupts the flight to the committed box: the stuck timer is reset (no stale 20 s ignore on resume)
+        and the commitment is kept, so the bot resumes the same box."""
+        self.enable(move_mode='server', roam=False, mode='booty',
+                    booty={'maps': [], 'types': [], 'radius': 30000, 'prio_step': 1500, 'leave_empty_sec': 120})
+        self.p.add_resource('resource_booty-key', 1)
+        now = time.time()
+        self.w.boxes['bb'] = dict(tip='PIRATE_BOOTY', x=11500, y=6000, contents=None, end_time=None, keyed=True)
+        self.pilot.step(now)
+        self.assertEqual(self.pilot.box_hash, 'bb')
+        self.assertIsNotNone(self.pilot.box_track)
+        self.pilot.pause_until = now + 100                           # the player takes the ship
+        self.pilot.step(now + 1.0)
+        self.assertIsNone(self.pilot.box_track)                      # the stuck timer was reset by the interruption
+        self.assertEqual(self.pilot.box_hash, 'bb')                  # the commitment survived
+        self.pilot.pause_until = 0
+        self.pilot.step(now + 102.0)                                 # resume: the same box, no stale ignore
+        self.assertEqual(self.pilot.mode, 'box')
+        self.assertEqual(self.pilot.box_hash, 'bb')
+        self.assertNotIn('bb', self.pilot.box_ignored)
 
     def test_target_without_damage_is_left_alone(self):
         self.enable(stuck_sec=1, kite_min=0.3, kite_max=0.99)

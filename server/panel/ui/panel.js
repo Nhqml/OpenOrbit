@@ -2631,7 +2631,9 @@ async function renderHangar() {
     btn(T('Clear'), async () => await confirmBox(T('Empty config {0}?', HG.config), T('Items on the ship, drones and P.E.T. go back to the inventory.'),
       { ok: T('Clear'), danger: true }) && hangarAction({ operation: 'clean_up', ship: v.ship, config: HG.config }), 'sm', 'trash', { disabled: lock }));
   const fillDrones = h('div', { class: 'row wrap' }, btn(T('Equip all drones…'), () => hangarFillDrones(v), 'sm primary', 'download',
-    { disabled: lock || !drones.some(d => d.items.length < d.capacity), title: T('Puts the same laser or shield generator in every empty drone slot of this config.') }));
+    { disabled: lock || !drones.some(d => d.items.length < d.capacity), title: T('Puts the same laser or shield generator in every empty drone slot of this config.') }),
+    btn(T('Design on all drones…'), () => hangarDesignAll(v), 'sm', 'wand',
+    { disabled: lock || !drones.length, title: T('The same design on every drone of this config.') }));
   // selected section
   let section;
   if (HG.section === 'ship') section = h('div', { class: 'hg-slots' }, v.slots.map(y => slotBox(y, v.configs[HG.config][y], 'ship')));
@@ -2775,6 +2777,32 @@ function hangarFillDrones(v) {
     body: [kinds.length ? h('div', { class: 'hg-grid' }, kinds.map(([lid, es]) => h('button', { class: 'hg-item', type: 'button', title: itemName(lid), onclick: () => {
       m.close();
       hangarMoveMany(es.slice(0, slots.length).map((e, i) => ({ ship, config, item: e.id, direction: 'equip', target: 'drone', drone: slots[i] })));
+    } }, gameIcon(lid, 44, v.company), h('span', { class: 'hg-count' }, fmtN(es.length)))))
+      : h('div', { class: 'empty' }, T('No items to equip.'))],
+    foot: [btn(T('Close'), () => m.close(), 'ghost')] });
+}
+
+// the same drone design on every drone of the shown config: one per drone, as far as the owned copies go (free copies first);
+// what was in the design slot goes back to the inventory
+function hangarDesignAll(v) {
+  const ship = v.ship, config = HG.config, group = {};
+  const drones = v.drones[config] || [];
+  for (const e of v.inventory) if (e.designSlot === 'design' && e.targets.includes('drone') && !(e.configs || []).includes(String(config)))
+    (group[e.lootId] = group[e.lootId] || []).push(e);
+  for (const es of Object.values(group)) es.sort((a, b) => (b.configs || []).length - (a.configs || []).length);
+  const kinds = Object.entries(group).sort((a, b) => itemName(a[0]).localeCompare(itemName(b[0])));
+  const m = modal({ title: T('Design on all drones'), wide: true,
+    sub: T('{0} drones, config {1}. Only items you own are used. What was in that slot goes back to the inventory.', drones.length, config),
+    body: [kinds.length ? h('div', { class: 'hg-grid' }, kinds.map(([lid, es]) => h('button', { class: 'hg-item', type: 'button', title: itemName(lid), onclick: () => {
+      m.close();
+      const requests = [];
+      drones.forEach((d, i) => {
+        if (i >= es.length) return;
+        if (d.design && d.design.lootId === lid) return;
+        if (d.design) requests.push({ ship, config, item: d.design.id, direction: 'kick', target: 'drone', drone: d.id });
+        requests.push({ ship, config, item: es[i].id, direction: 'equip', target: 'drone', drone: d.id });
+      });
+      if (requests.length) hangarMoveMany(requests);
     } }, gameIcon(lid, 44, v.company), h('span', { class: 'hg-count' }, fmtN(es.length)))))
       : h('div', { class: 'empty' }, T('No items to equip.'))],
     foot: [btn(T('Close'), () => m.close(), 'ghost')] });

@@ -3533,6 +3533,7 @@
   "Puts the same laser or shield generator in every empty drone slot of this config.": "Ставит один и тот же лазер или генератор щита в каждый пустой слот дронов этой конфигурации.",
   "{0} empty drone slots, config {1}. Free copies are used first; missing ones are added.": "Пустых слотов дронов: {0}, конфигурация {1}. Сначала используются свободные экземпляры; недостающие добавляются.",
   "{0} empty drone slots, config {1}. Only items you own are used.": "Пустых слотов дронов: {0}, конфигурация {1}. Используются только твои предметы.",
+"{0} drones, config {1}. Only items you own are used. What was in that slot goes back to the inventory.": "Дронов: {0}, конфигурация {1}. Используются только твои предметы. То, что было в этом слоте, возвращается в инвентарь.",
   "Design on all drones…": "Дизайн на все дроны…",
   "The same design on every drone of this config.": "Один и тот же дизайн на каждом дроне этой конфигурации.",
   "Look on all drones…": "Облик на все дроны…",

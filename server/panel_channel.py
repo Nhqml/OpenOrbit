@@ -256,6 +256,7 @@ def hangar(game, q):
             if targets(l) or (sale and not place):
                 inventory.append({'id': int(i), 'lootId': l, 'targets': targets(l), 'level': SHP.UPG.item_level(p, int(i)),
                                  'slot': SHP.slot_of(l) or PETM.slot_for(l) or ('design' if l in SHP.DESIGNS else 'other'),
+                                 'designSlot': SHP.DESIGNS[l].get('slot') if l in SHP.DESIGNS else None,
                                  'selling': list(sale) if sale and not place else None, 'configs': sorted(place[1]) if place else []})
         ships = [{'id': k, 'lootId': g['lootId'], 'design': g.get('design'), 'active': k == p.d['active_ship'],
                     'favorite': bool(g.get('favorite')), 'registered': bool(g.get('saved_config'))} for k, g in p.d['ships'].items()]

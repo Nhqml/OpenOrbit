@@ -3533,6 +3533,7 @@
   "Puts the same laser or shield generator in every empty drone slot of this config.": "Coloca o mesmo laser ou gerador de escudo em cada espaço vazio dos drones desta configuração.",
   "{0} empty drone slots, config {1}. Free copies are used first; missing ones are added.": "{0} espaços de drone vazios, configuração {1}. As cópias livres são usadas primeiro; as que faltam são adicionadas.",
   "{0} empty drone slots, config {1}. Only items you own are used.": "{0} espaços de drone vazios, configuração {1}. Só são usados os itens que tens.",
+"{0} drones, config {1}. Only items you own are used. What was in that slot goes back to the inventory.": "{0} drones, configuração {1}. Só são usados os itens que tens. O que estava nesse espaço volta para o inventário.",
   "Design on all drones…": "Design em todos os drones…",
   "The same design on every drone of this config.": "O mesmo design em todos os drones desta configuração.",
   "Look on all drones…": "Aspeto em todos os drones…",

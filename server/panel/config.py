@@ -3,7 +3,7 @@ the Wine or Proton that launches the client on Linux and macOS.
 
 Unknown keys are preserved (old/new versions can share the same file); a value of the wrong type falls back to the default.
 """
-import json, os, threading
+import json, os, re, threading
 
 import lang as D
 from lang import t as _
@@ -25,6 +25,7 @@ DEFAULTS = {
     'rotate_logs': True,          # large logs rotate at startup as .1, .2 ...
     'when_window_closes': 'wait',   # when the panel window closes: wait (if the game is running, closes when it ends) | close (closes everything)
     'update': 'auto',       # new version on GitHub (updater.py): auto install | notify (just notify) | off
+    'update_branch': 'main',    # the GitHub branch checked for new versions (updater.py); another branch (e.g. a pull request's) can be tested
     'fast_download': False,         # the client download with CONNECTIONS connections (client_download.py); a single connection when off
                                     # (off by default: for some users the CDN blocks the parallel connections)
     'friend_password': '',            # Play with Friends > Host: join password (empty: no password)
@@ -63,6 +64,14 @@ def clean(key, v):
     d = DEFAULTS[key]
     if key == 'lang':
         return v if v in D.LANGUAGES else None
+    if key == 'update_branch':
+        v = str(v if v is not None else '').strip() or 'main'
+        # a Git branch name (git check-ref-format --branch): no space, ~ ^ : ? * [ \, no '..', no component starting with '.',
+        # not starting with '-' or '/', not ending with '/' or '.', no '.lock' at the end, no empty component
+        if (not re.match(r'^[0-9A-Za-z._/-]+$', v) or '..' in v or v.startswith(('-', '/', '.')) or v.endswith(('/', '.'))
+                or '//' in v or v.endswith('.lock') or any(p.startswith('.') for p in v.split('/'))):
+            raise ValueError(_('Invalid value: %s', key))
+        return v
     if key in CHOICES:
         if v not in CHOICES[key]:
             raise ValueError(_('Invalid value: %s', key))

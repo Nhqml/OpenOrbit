@@ -164,7 +164,7 @@ FRD = Friend(CFG, SAV, MANAGER, log, VERSION)                        # Play with
 MULTI = MultiClient(CFG, SAV, MANAGER, lambda: FRD.key, PTH.LOGS, log)  # multi-client: extra clients with the other saves (multi_client.py)
 SAV.in_use = lambda slot: (MANAGER.running() and MANAGER.slot == slot) or FRD.in_use(slot) or MULTI.in_use(slot)
 ADAPTER = Adapter(ROOT, PR.python_exe(), log, PR.NO_WINDOW)    # protocol adaptation to a new client (protocol_builds.py)
-UPD = Updater(ROOT, PTH.SAVE, log)                          # update from GitHub (updater.py)
+UPD = Updater(ROOT, PTH.SAVE, log, branch=lambda: CFG.get('update_branch'))    # update from GitHub (updater.py); the branch is a panel setting
 MODS = MANAGER.mods = MST.Store(PTH.SAVE, log)                 # the installed mods (mod_store.py)
 ENG = RUN.engine()                                                # macOS: the Wine + DXMT the panel installs (wine_engine.py)
 ENG.log = log
@@ -2503,7 +2503,11 @@ def h_post(path, b):
         SAV.set_game_lang(SAV.active(), b.get('lang'))
         return {'game_lang': SAV.game_lang(SAV.active())}
     if path == '/api/panel_settings':
+        branch = CFG.get('update_branch')
         CFG.update({k: v for k, v in (b.get('values') or {}).items() if k != 'active_save'})
+        if CFG.get('update_branch') != branch:                 # the old check was for the old branch: check the new one
+            UPD.reset()
+            STATE['next_check'] = time.time()
         RP.wake_up.set()                               # if the Discord Rich Presence setting changed, at once
         return api_client()
     if path == '/api/client/select':

@@ -1,4 +1,5 @@
-"""The panel's update (GitHub): if the last commit on branch BRANCH of repo REPO differs from the installed version, it is installed.
+"""The panel's update (GitHub): if the last commit on the selected branch (BRANCH by default, the panel setting
+'update_branch' chooses another, e.g. a pull request's branch to test it) of repo REPO differs from the installed version, it is installed.
 
 The install style is chosen automatically:
   git  the project is a git clone and git is installed: `git fetch` + fast-forward only (`merge --ff-only`). If there are local changes in tracked
@@ -15,6 +16,7 @@ api.github.com.
 import io, json, os, re, shutil, subprocess, threading, time, zipfile
 import http.client
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from lang import t as _
@@ -62,15 +64,21 @@ def safe_rel(name):
 
 
 class Updater:
-    def __init__(self, root, save_dir, log=print, opener=urlopen, go='git'):
+    def __init__(self, root, save_dir, log=print, opener=urlopen, go='git', branch=None):
         self.root, self.log, self.opener = root, log, opener
         self.git_exe = shutil.which(go) if go else None
+        self._branch = branch                                  # None: BRANCH; a name or a callable returning it (the panel setting)
         self.dir = os.path.join(save_dir, 'update')
         self.state_path = os.path.join(save_dir, 'update.json')
         self.lock = threading.Lock()
         self.d = {'state': 'unknown', 'running': False, 'last': None, 'last_check': None, 'error': None, 'claimed': 0, 'total': 0,
                   'changed': 0, 'removed': 0, 'backup': None, 'installed': None}
         self._inst = (0.0, None)                                 # cache of the installed version (so git does not run on every poll)
+
+    def branch(self):
+        """The branch checked for new versions (the panel setting can change it while the panel runs)."""
+        b = self._branch() if callable(self._branch) else self._branch
+        return b or BRANCH
 
     # ------------------------------------------------------------ state
     def mode(self):
@@ -123,8 +131,16 @@ class Updater:
         with self.lock:
             d = json.loads(json.dumps(self.d))
         d['built'] = self.installed()
-        d['storage'] = 'https://github.com/%s' % REPO
+        d['branch'] = self.branch()
+        d['storage'] = 'https://github.com/%s/tree/%s' % (REPO, quote(self.branch(), safe=''))
         return d
+
+    def reset(self):
+        """Forget the last check (the branch changed): the next check starts from 'unknown'."""
+        with self.lock:
+            if self.d['running'] or self.d.get('state') == 'installed':     # installed: waiting for a restart, keep it
+                return
+            self.d.update(state='unknown', last=None, error=None, last_check=None)
 
     def running(self):
         with self.lock:
@@ -162,7 +178,7 @@ class Updater:
 
     def latest(self):
         """The latest version on GitHub -> {'version', 'date', 'message'}."""
-        d = self._json('%s/repos/%s/commits/%s' % (API, REPO, BRANCH))
+        d = self._json('%s/repos/%s/commits/%s' % (API, REPO, quote(self.branch(), safe='')))
         c = d.get('commit') or {}
         if not re.match(r'^[0-9a-f]{40}$', d.get('sha') or ''):
             raise UpdateError(_('GitHub gave an unexpected answer.'))
@@ -203,7 +219,7 @@ class Updater:
 
     def _git_remote(self):
         """Fetch the latest version from origin -> (local, remote commit). An error if the fetch fails."""
-        self._go_to('fetch', '--quiet', 'origin', BRANCH)
+        self._go_to('fetch', '--quiet', 'origin', self.branch())
         return self._go_to('rev-parse', 'HEAD'), self._go_to('rev-parse', 'FETCH_HEAD')
 
     # ------------------------------------------------------------ check
@@ -223,15 +239,15 @@ class Updater:
                     state = 'up_to_date'
                 elif self._git_ok('merge-base', '--is-ancestor', head, remote):
                     dirty = self._go_to('status', '--porcelain', '--untracked-files=no')
-                    branch = self._go_to('rev-parse', '--abbrev-ref', 'HEAD')
-                    state = 'local_changes' if dirty or branch != BRANCH else 'exists'
+                    cur = self._go_to('rev-parse', '--abbrev-ref', 'HEAD')
+                    state = 'local_changes' if dirty or cur != self.branch() else 'exists'
                 else:
                     state = 'local_ahead'
             else:
                 last = self.latest()
                 state = 'up_to_date' if last['version'] == self.installed(fresh=True)['version'] else 'exists'
             self._set(last=last, state=state)
-            self.log('update check (%s): %s, GitHub %s' % (self.mode(), state, last['version'][:7]))
+            self.log('update check (%s, %s): %s, GitHub %s' % (self.mode(), self.branch(), state, last['version'][:7]))
         except UpdateError as e:
             self._set(state='error', error=str(e))
             self.log('update check: %s' % e)
@@ -272,7 +288,7 @@ class Updater:
     def _install_git(self, last):
         self._set(state='installing')
         head, remote = self._git_remote()
-        if self._go_to('status', '--porcelain', '--untracked-files=no') or self._go_to('rev-parse', '--abbrev-ref', 'HEAD') != BRANCH:
+        if self._go_to('status', '--porcelain', '--untracked-files=no') or self._go_to('rev-parse', '--abbrev-ref', 'HEAD') != self.branch():
             raise UpdateError(_('There are local changes: get the update with git.'))
         self._go_to('merge', '--ff-only', '--quiet', remote)
         if self._go_to('rev-parse', 'HEAD') != remote:

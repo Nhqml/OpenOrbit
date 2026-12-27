@@ -1966,7 +1966,7 @@ function updCard() {
   const card = h('div', { class: 'card' }, h('h2', null, icon('refresh'), T('Updates')),
     h('p', { class: 'desc' }, T("The panel checks the latest version on GitHub and installs it if it is newer. Your saves, settings and game client are not changed; the old versions of changed files are backed up.")),
     h('div', { class: 'upd-body' }));
-  let sig = '';
+  let sig = '', draft = null;                  // draft: the branch name being edited (null: the saved one is shown)
   const draw = r => {
     const s = JSON.stringify(r); if (s === sig) return; sig = s;
     const body = card.querySelector('.upd-body'); if (!body) return;
@@ -1975,6 +1975,8 @@ function updCard() {
     const text = r.state === 'error' ? r.error : r.running && r.state !== 'downloading' && r.state !== 'installing' ? T('Checking…') : T(UPD_TEXT[r.state] || r.state);
     const pct = r.total ? Math.floor(100 * r.claimed / r.total) : null;
     const save = k => act(() => api('/api/panel_settings', { values: { update: k } }), T('Saved.')).then(x => x && load());
+    const saveBranch = () => act(() => api('/api/panel_settings', { values: { update_branch: draft != null ? draft : r.branch } }), T('Saved.'))
+      .then(x => { if (!x) return; draft = null; return act(() => api('/api/update/check', {})).then(y => y && draw(y)); });   // check the new branch at once
     const toggle = on => {                               // when off, a new version is only announced (notify)
       save(on ? 'auto' : 'notify');
       if (!on) { const m = modal({ title: T('Automatic updates turned off'), body: T('Updates can come out very often during the day; checking frequently is recommended.'),
@@ -1984,6 +1986,7 @@ function updCard() {
       h('div', { class: 'kv', style: { maxWidth: '620px' } },
         h('div', null, T('Installed version'), h('b', null, fmtVersion(r.built))),
         h('div', null, 'GitHub', h('b', null, r.last ? fmtVersion(r.last) : '—')),
+        h('div', null, T('Branch'), h('b', null, r.branch || 'main')),
         h('div', null, T('Installation type'), h('b', null, r.built.style === 'git' ? T('Git clone (fast-forwarded with git)') : T('Downloaded ZIP'))),
         h('div', null, T('Last check'), h('b', null, r.last_check ? fmtWhen(new Date(r.last_check * 1000).toISOString()) : '—'))),
       r.last && r.last.message && r.state === 'exists' ? h('div', { class: 'small muted', style: { marginTop: '6px' } }, T('Latest change: {0}', r.last.message)) : null,
@@ -1995,6 +1998,14 @@ function updCard() {
         h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Automatic updates')),
           h('div', { class: 'help' }, T('When on, a new version installs by itself once the game and servers are closed; when off, you are only notified.'))),
           h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: r.setting === 'auto', onchange: e => toggle(e.target.checked) }), h('span')))),
+        h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Update branch')),
+          h('div', { class: 'help' }, T("The GitHub branch checked for new versions (default: main). Enter another branch, for example a pull request's, to test it."))),
+          h('div', { class: 'ctl' }, h('div', { class: 'row', style: { gap: '6px' } },
+            h('input', { class: 'input', type: 'text', spellcheck: 'false', style: { width: '200px' }, disabled: run,
+              value: draft != null ? draft : (r.branch || 'main'), placeholder: 'main',
+              oninput: e => { draft = e.target.value; },
+              onkeydown: e => { if (e.key === 'Enter') saveBranch(); } }),
+            btn(T('Save'), saveBranch, 'sm', 'check', { disabled: run })))),
         h('div', { class: 'row wrap' },
           btn(T('Check now'), () => act(() => api('/api/update/check', {})).then(x => x && draw(x)), '', 'refresh', { disabled: run }),
           r.state === 'exists' ? btn(T('Install update'), () => act(() => api('/api/update/install', {})).then(x => x && draw(x)), 'primary', 'download', { disabled: !r.idle }) : null,

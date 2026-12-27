@@ -105,4 +105,6 @@ class Economy:
         s = self.shop()
         ammo = [a for a in list(W.ITEMS['laser_ammo']) + list(W.ITEMS.get('rockets', {})) if s is not None and s.price(a)]
         return dict(ores=[dict(id=int(t), loot=l) for t, l in W.ITEMS['ores']['kinds'].items()], buy_ammo=ammo,
-                    cargo_free=self.cargo_free())
+                    cargo_free=self.cargo_free(),
+                    booty_types=[dict(id=tip, name=b.get('name', tip), key=b.get('key') or '', spawns=bool(b.get('maps')))
+                                 for tip, b in W.LOOT.BOXES.items()])   # the Booty mode's type list (loot.py BOXES; spawns: on any map)

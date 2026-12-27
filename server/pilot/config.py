@@ -4,8 +4,8 @@ import glob, json, os, threading, time
 
 WHEN = ('hp', 'shield', 'fight', 'big', 'always')
 # operating modes (tasks/modes.py): one at a time; a mode with nothing left to do goes on with its 'then' (stop, or another mode)
-MODES = ('hunt', 'gate', 'quest', 'mining')
-THEN = ('stop', 'hunt', 'quest', 'mining')
+MODES = ('hunt', 'gate', 'quest', 'mining', 'booty')
+THEN = ('stop', 'hunt', 'quest', 'mining', 'booty')
 
 
 def _item_rules(v):
@@ -256,6 +256,11 @@ BLOCKS = {
         'sell_free': ('int', 0, 0, 100000),        # free cargo space at or below which the ship goes to sell
         'drone': ('bool', False),                  # sell with the HM-7 trade drone where the ship is, while it has uses left
         'leave_empty_sec': ('int', 120, 0, 3600),  # no ore for this long: on to the next map of the list (0: never)
+    },
+    'booty': {                                     # Booty mode: keyed boxes only (no hunting, no key bought)
+        'maps': ('ints', [], 20),                  # empty: the map where the bot started
+        'types': ('strs', [], 20),                 # box types (loot.py BOXES keys) in priority order; empty: every type whose key is in stock
+        'leave_empty_sec': ('int', 120, 0, 3600),  # no box to open for this long: on to the next map of the list (0: never)
     },
 }
 

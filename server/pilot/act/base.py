@@ -82,9 +82,17 @@ class Base:
         for h, b in w.boxes.items():
             tag = b.get('owner_tag')
             stolen = steal and tag is not None and not w.own_tag(tag) and b.get('tip') in self.cargo_box_types()    # a steal quest
-            if (not w.own(b) and not stolen) or b.get('keyed'):
-                continue
             tip = b.get('tip')
+            if b.get('keyed'):                   # a booty box: Booty mode only (cfg 'booty_types' set by Pilot.hunt_cfg), a chosen type
+                types = cfg.get('booty_types')   # whose key is in stock (the mode never buys keys); prio: the type's place in the order
+                key = self.booty_key(tip)
+                if (types is None or not w.own(b) or (types and tip not in types) or not key or self.p.resource(key) < 1
+                        or WALLS.in_zone(b['x'], b['y'], mines)):     # picking it up would set the mine off
+                    continue
+                boxes.append(dict(hash=h, x=b['x'], y=b['y'], kind='booty', tip=tip, prio=types.index(tip) if types else 0))
+                continue
+            if not w.own(b) and not stolen:
+                continue
             if b.get('event'):
                 kind = 'event'
             elif tip == 'BONUS_BOX':

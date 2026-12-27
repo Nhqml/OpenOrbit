@@ -4,7 +4,7 @@
 
 /* ---- command bar */
 .pil-cmd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 18px; align-items: stretch; }
-.pil-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pil-modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .pil-mode-tile { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 9px 12px; text-align: left;
   background: rgba(4, 9, 18, .55); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); cursor: pointer;
   transition: border-color .15s, background .15s, color .15s; }

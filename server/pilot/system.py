@@ -369,6 +369,9 @@ class Pilot:
         pl = self.cfg['players']
         if pl['enabled'] and pl['action'] == 'fight' and now < self.fight_until and out.get('pvp') is None:
             out['pvp'] = ()                         # enemy pilots near: the enemy player bots are the targets (act/players.pvp_targets)
+        if MODES.current(self) == 'booty':
+            out['boxes'] = {'booty': True}          # only the keyed boxes count as boxes now (act/base.py: the chosen types whose key
+            out['booty_types'] = self.cfg['booty']['types']   # is in stock; brain.pick_box goes by the type's priority, then distance)
         return out
 
     def overwhelmed(self, s, cfg):

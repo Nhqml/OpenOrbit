@@ -1,7 +1,7 @@
-"""Travelling between the running mode's maps (tasks/modes.maps: Hunt's travel.maps, Mining's mining.maps, the quest's maps; empty: the
-map where the bot started). Off the current map of the list the bot flies there through the portals (bot/catalog.route); when that map has
-had nothing to do for the mode's leave_empty_sec it moves on to the next map of the list. A map marked unsafe (enemy pilots) is skipped until
-its time is up."""
+"""Travelling between the running mode's maps (tasks/modes.maps: Hunt's travel.maps, Mining's mining.maps, Booty's booty.maps, the quest's
+maps; empty: the map where the bot started). Off the current map of the list the bot flies there through the portals (bot/catalog.route); when
+that map has had nothing to do for the mode's leave_empty_sec it moves on to the next map of the list. A map marked unsafe (enemy pilots) is
+skipped until its time is up."""
 
 TRAVEL_LOG_SEC = 30
 

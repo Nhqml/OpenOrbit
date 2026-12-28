@@ -64,6 +64,9 @@ import game_data as GD
 import map_links as ML
 import quest as QU
 import quest_tracker as GT
+import ship_module as GM
+import particle as PC
+import qfc as QF
 
 PORT = 8098
 KEY_NAMES = {v: k for k, v in SHP.BASEKEY.items()}      # BaseKey number -> name (message_keys.json)
@@ -214,6 +217,20 @@ def cpus(s):
     return out
 
 
+def _rng_record(p, i, l):
+    """An instance's random attributes (module, particle cannon, QFC): type and, if drawn, attributes/ships/level/star/right."""
+    t = 'module' if GM.unstable(l) else 'pc' if PC.is_item(l) else 'qfc' if l in QF.TYPES else None
+    if not t:
+        return None
+    key = {'module': 'unstable', 'pc': 'particle', 'qfc': 'qfc'}[t]
+    rec = p.d.get(key, {}).get(str(i))
+    out = {'type': t}
+    if rec:
+        out.update(attribute=rec.get('attribute') or rec.get('attributes') or [], right=rec.get('right'), ships=rec.get('ships'),
+                   ship=rec.get('ship'), level=rec.get('level'), star=rec.get('star'))
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def hangar(game, q):
     s = session(game)
     p, shop = s.profile, s.shop
@@ -222,13 +239,26 @@ def hangar(game, q):
         ship = p.ship(sid)
         slots = [y for _p, y in SHP.SLOTS if shop.capacity(y, sid) > 0]
         places = p.item_places()
+
+        def item(i):
+            if not i or str(i) not in p.d['items']:
+                return None
+            l = p.d['items'][str(i)]
+            out = {'id': i, 'lootId': l}
+            up = p.d.get('upgrade_level', {}).get(str(i))
+            if up:
+                out['upgrade'] = int(up)
+            r = _rng_record(p, int(i), l)
+            if r:
+                out['rng'] = r
+            return out
+
         configs = {}
         for cid in sorted(ship['configs']):
             cfg = p.config(cid, sid)
             configs[cid] = {y: {'capacity': shop.capacity(y, sid, cid),
-                                  'items': [{'id': i, 'lootId': p.d['items'][str(i)]} for i in cfg.get(y, []) if str(i) in p.d['items']]}
-                              for y in slots}
-        item = lambda i: {'id': i, 'lootId': p.d['items'][str(i)]} if i and str(i) in p.d['items'] else None
+                                  'items': [item(i) for i in cfg.get(y, []) if item(i)]}
+                            for y in slots}
         drones, pet = {}, {}
         for cid in sorted(ship['configs']):
             dcfg = p.drone_config(cid, sid)
@@ -254,10 +284,17 @@ def hangar(game, q):
                 continue
             sale = shop.sale_value(l) if not l.startswith(SHP.QF.PREFIX) else None
             if targets(l) or (sale and not place):
-                inventory.append({'id': int(i), 'lootId': l, 'targets': targets(l), 'level': SHP.UPG.item_level(p, int(i)),
-                                 'slot': SHP.slot_of(l) or PETM.slot_for(l) or ('design' if l in SHP.DESIGNS else 'other'),
-                                 'designSlot': SHP.DESIGNS[l].get('slot') if l in SHP.DESIGNS else None,
-                                 'selling': list(sale) if sale and not place else None, 'configs': sorted(place[1]) if place else []})
+                inv_item = {'id': int(i), 'lootId': l, 'targets': targets(l), 'level': SHP.UPG.item_level(p, int(i)),
+                             'slot': SHP.slot_of(l) or PETM.slot_for(l) or ('design' if l in SHP.DESIGNS else 'other'),
+                             'designSlot': SHP.DESIGNS[l].get('slot') if l in SHP.DESIGNS else None,
+                             'selling': list(sale) if sale and not place else None, 'configs': sorted(place[1]) if place else []}
+                up = p.d.get('upgrade_level', {}).get(str(i))
+                if up:
+                    inv_item['upgrade'] = int(up)
+                r = _rng_record(p, int(i), l)
+                if r:
+                    inv_item['rng'] = r
+                inventory.append(inv_item)
         ships = [{'id': k, 'lootId': g['lootId'], 'design': g.get('design'), 'active': k == p.d['active_ship'],
                     'favorite': bool(g.get('favorite')), 'registered': bool(g.get('saved_config'))} for k, g in p.d['ships'].items()]
         petd = shop.pet.d if shop.pet.owned else None

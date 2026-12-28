@@ -2595,6 +2595,7 @@ const hangarViews = () => h('div', { class: 'seg', style: { justifySelf: 'start'
 async function renderHangar() {
   if (HG.view === 'assembly') return renderAssembly();
   await loadGameImages();
+  await (IP.loading ||= loadHints().finally(() => { IP.loading = null; }));
   let v;
   try { v = await api('/api/game/hangar?ship=' + encodeURIComponent(HG.ship || '')); } catch (e) { return gameError(e, 'hangar'); }
   if (S.page !== 'hangar' || HG.view !== 'equipment') return;
@@ -2604,9 +2605,10 @@ async function renderHangar() {
   const drones = v.drones[HG.config] || [], damaged = drones.filter(d => d.damage), lock = !v.in_station, iconName = (lid, size) => gameIcon(lid, size, v.company);
   if (!drones.find(d => d.id === HG.drone)) HG.drone = drones[0]?.id ?? null;
   const ship = v.ships.find(g => g.id === v.ship);
-  const lvlBadge = e => e.level ? h('span', { class: 'hg-lv' }, '+' + e.level) : null;
-  const kick = (e, target, drone) => h('button', { class: 'hg-item', type: 'button', disabled: lock, title: itemName(e.lootId) + ' — ' + T('click to unequip'),
+  const lvlBadge = e => e.level ? h('span', { class: 'hg-lv' }, '+' + e.level) : e.upgrade ? h('span', { class: 'hg-lv' }, '+' + e.upgrade) : null;
+  const kick = (e, target, drone) => { const b = h('button', { class: 'hg-item', type: 'button', disabled: lock, title: itemName(e.lootId) + ' — ' + T('click to unequip'),
     onclick: ev => hangarMove({ item: e.id, direction: 'kick', target, drone }, ev.currentTarget) }, iconName(e.lootId, 44));
+    b._item = e; return b; };
   const empty = n => Array.from({ length: Math.max(0, n) }, () => h('span', { class: 'hg-item vacant' }));
   const kickAll = (c, target, drone) => !lock && c.items.length ? h('button', { class: 'hg-tool', type: 'button', title: T('Unequip everything in this slot'),
     onclick: () => hangarMoveMany(c.items.map(e => ({ item: e.id, direction: 'kick', target, drone }))) }, icon('download')) : null;
@@ -2693,8 +2695,15 @@ function hangarInventory(v, lock, iconName, lvlBadge) {
   const sell = HG.mode === 'sell' && HG.section !== 'cpu', multi = HG.mode === 'multi' && HG.section !== 'cpu';
   // items equipped in another config of this ship can be equipped here too (as in game); they are never sold
   const elsewhere = e => e.configs && e.configs.length > 0;
+  const shipLoot = v.ships.find(g => g.id === v.ship)?.lootId;
+  // a ship module only fits the ships in its list: the instance's rolled ships (unstable) or the module type's ships (IP.info gm)
+  const moduleFits = e => {
+    if (e.slot !== 'upgrades' || !shipLoot) return true;
+    const ships = e.rng?.ships || e.rng?.ship && [e.rng.ship] || IP.info?.[e.lootId]?.gm;
+    return !ships?.length || ships.includes(shipLoot);
+  };
   const eligible = v.inventory.filter(e => sell ? e.selling && !elsewhere(e)
-    : HG.section !== 'cpu' && e.targets.includes(HG.section) && !(e.configs || []).includes(String(HG.config)));
+    : HG.section !== 'cpu' && e.targets.includes(HG.section) && !(e.configs || []).includes(String(HG.config)) && moduleFits(e));
   const kinds = [...new Set(eligible.map(e => e.slot))], key = sell ? 'sell' : HG.section;
   if (!kinds.includes(HG.slot[key])) HG.slot[key] = kinds[0];
   const group = {};
@@ -2718,7 +2727,7 @@ function hangarInventory(v, lock, iconName, lvlBadge) {
       ondblclick: ev => { if (!multi) return; es.forEach(x => { picks[x.id] = true; }); renderHangar(); } },
       iconName(lid, 44), lvlBadge(es[0]), es.length > 1 ? h('span', { class: 'hg-count' }, (n ? n + '/' : '') + fmtN(es.length)) : n ? h('span', { class: 'hg-count' }, '✓') : null,
       where ? h('span', { class: 'hg-where' }, where) : null);
-    b._item = es[0].level ? { upgrade: es[0].level } : null;        // item tooltip: upgrade level
+    b._item = es[0];        // item tooltip: upgrade level, random attributes, charges
     return b;
   });
   return h('div', { class: 'card' },

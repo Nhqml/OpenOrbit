@@ -2708,7 +2708,8 @@ function hangarInventory(v, lock, iconName, lvlBadge) {
   if (!kinds.includes(HG.slot[key])) HG.slot[key] = kinds[0];
   const group = {};
   // those of the other config are a marked box of their own, before the free copies: in one box the count looked as if each config used up its own
-  for (const e of eligible.filter(e => e.slot === HG.slot[key])) { const k = e.lootId + '|' + (e.configs || []).join(','); (group[k] = group[k] || []).push(e); }
+  // items with random attributes (unstable modules, particle cannons, QFC) each get their own box: same name, different stats
+  for (const e of eligible.filter(e => e.slot === HG.slot[key])) { const k = [e.lootId, e.upgrade || 0, e.rng ? e.id : '', (e.configs || []).join(',')].join('|'); (group[k] = group[k] || []).push(e); }
   for (const id of Object.keys(HG.selected)) if (!v.inventory.find(e => String(e.id) === id && e.selling && !elsewhere(e))) delete HG.selected[id];
   for (const id of Object.keys(HG.picked)) if (!eligible.find(e => String(e.id) === id)) delete HG.picked[id];
   const picks = multi ? HG.picked : HG.selected;
